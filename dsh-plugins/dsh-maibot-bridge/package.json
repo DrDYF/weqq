@@ -1,0 +1,48 @@
+{
+  "name": "dsh-maibot-bridge",
+  "version": "0.1.1",
+  "description": "在 dsh Desktop 中运行麦麦的 ACP 会话",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "desktop-acp.js",
+    "session.js",
+    "transport.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "engines": {
+    "dsh": "^0.2.1-rc.2"
+  },
+  "peerDependencies": {
+    "@agentclientprotocol/sdk": "*",
+    "@deepseek-ai/dsh-llm": "^0.2.1-rc.2",
+    "@deepseek-ai/dsh-mcp-client": "^0.2.1-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/SengokuCola/dsh-maibot-bridge.git"
+  },
+  "homepage": "https://github.com/SengokuCola/dsh-maibot-bridge",
+  "peerDependenciesMeta": {
+    "@agentclientprotocol/sdk": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-llm": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-mcp-client": {
+      "optional": true
+    }
+  }
+}
