@@ -88,19 +88,38 @@ export function applyDesktopACP(ctx, stream, owners) {
     })
     return result.outcome.outcome === 'selected' && result.outcome.optionId === 'allow-once' ? 'allowed-once' : 'rejected'
   })
-  function currentSelection(record) {
-    // DSH >= 0.2.2 moved per-agent selection to the agentDefaultModel service.
+  /**
+   * Resolve the model selection used for the ACP config option and the image support check.
+   * DSH >= 0.2.2 keeps the deployment default in the agentDefaultModel service, which this
+   * plugin does not inject, so every lookup goes through ctx.get() and keeps a fallback.
+   */
+  async function currentSelection(record) {
+    if (record.selection) return record.selection
+    const reasons = []
+    const service = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : ctx.agentDefaultModel
+    if (service && typeof service.currentSelection === 'function') {
+      try {
+        const selection = service.currentSelection()
+        if (selection?.provider && selection?.model) return record.selection = selection
+        reasons.push('agentDefaultModel returned no selection')
+      } catch (error) { reasons.push(`agentDefaultModel: ${error.message}`) }
+    } else reasons.push('agentDefaultModel service is not available')
     try {
-      if (ctx.agentDefaultModel && typeof ctx.agentDefaultModel.currentSelection === 'function') {
-        return ctx.agentDefaultModel.currentSelection()
-      }
-    } catch (error) { void error }
-    // Fallback for older DSH builds that still expose agents.selectionFor().
-    return ctx.sessionController.agents.selectionFor(record.agent).current
+      const { default: selection } = await ctx.sessionController.modelCatalog()
+      if (selection?.provider && selection?.model) return record.selection = selection
+      reasons.push('modelCatalog returned no default')
+    } catch (error) { reasons.push(`modelCatalog: ${error.message}`) }
+    for (const provider of ctx.llm.listProviders()) {
+      try {
+        const [model] = await ctx.llm.listModels(provider.id)
+        if (model) return record.selection = { provider: provider.id, model: model.id }
+      } catch (error) { reasons.push(`listModels(${provider.id}): ${error.message}`) }
+    }
+    throw new Error(`Cannot resolve the Desktop model selection (${reasons.join('; ')})`)
   }
 
 async function options(record) {
-    const selection = currentSelection(record)
+    const selection = await currentSelection(record)
     const catalog = await ctx.sessionController.modelCatalog()
     return [{ id: 'model', name: 'Model', type: 'select', category: 'model',
       currentValue: JSON.stringify([selection.provider, selection.model]),
@@ -150,7 +169,7 @@ async function options(record) {
     const pending = { ...Promise.withResolvers(), messageId: undefined, turn: undefined, cancelled: false }
     record.pending = pending
     try {
-      const selection = currentSelection(record)
+      const selection = await currentSelection(record)
       const blocks = []
       for (const block of params.prompt) {
         if (block.type === 'text') blocks.push({ type: 'text', text: block.text })
@@ -192,6 +211,7 @@ async function options(record) {
       if (params.configId !== 'model') throw invalid('Unknown config option')
       const [provider, model] = JSON.parse(params.value)
       await ctx.sessionController.selectModel({ sessionId: params.sessionId, provider, model })
+      record.selection = { provider, model }
       return { configOptions: await options(record) }
     }))
     .onNotification(methods.agent.session.cancel, ({ params }) => cancelDesktopPrompt(requireSession(params.sessionId)))

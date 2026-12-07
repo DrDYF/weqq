@@ -26,18 +26,36 @@ DSH 升到 0.2.2-rc.5 后 `agents.selectionFor` 不存在了，报
 `ACP: {"code":-32603,"message":"Internal error: ctx.sessionController.agents.selectionFor is not a function"}`。
 
 新接口在 `agentDefaultModel` 服务上（`currentSelection()` 返回 `{provider, model, reasoningEffort?}`）。
-改法：加一个兼容函数，优先用新接口，取不到再回退旧接口 —— 这样老版本 DSH 也不会坏。
+
+**坑**：只在 `desktop-acp.js` 里把 `ctx.agentDefaultModel` 换上去不管用 ——
+`index.js` 的 `inject` 列表里没有 `agentDefaultModel`，Cordis 里未 inject 的服务通过
+`ctx.xxx` 取不到，代码静默走到旧接口上继续炸。所以取服务必须走 `ctx.get('agentDefaultModel')`。
+
+改法：三级兜底，全程不依赖 inject，老版本 DSH 也不会坏。
 
 ```js
-function currentSelection(record) {
-  try {
-    if (ctx.agentDefaultModel && typeof ctx.agentDefaultModel.currentSelection === 'function') {
-      return ctx.agentDefaultModel.currentSelection()
-    }
-  } catch (error) { void error }
-  return ctx.sessionController.agents.selectionFor(record.agent).current
+async function currentSelection(record) {
+  if (record.selection) return record.selection
+  const service = typeof ctx.get === 'function' ? ctx.get('agentDefaultModel') : ctx.agentDefaultModel
+  // 1. DSH >= 0.2.2 正式接口
+  if (service?.currentSelection) {
+    const selection = service.currentSelection()
+    if (selection?.provider && selection?.model) return record.selection = selection
+  }
+  // 2. 会话控制器的模型目录默认值
+  const { default: selection } = await ctx.sessionController.modelCatalog()
+  if (selection?.provider && selection?.model) return record.selection = selection
+  // 3. LLM 注册表里第一个可用模型
+  for (const provider of ctx.llm.listProviders()) {
+    const [model] = await ctx.llm.listModels(provider.id)
+    if (model) return record.selection = { provider: provider.id, model: model.id }
+  }
+  throw new Error('Cannot resolve the Desktop model selection (...)')  // 带上三处失败原因
 }
 ```
+
+配套两处：`options()` 和 `prompt()` 里改成 `await currentSelection(record)`；
+`setConfigOption` 成功后把选择写进 `record.selection`，图片能力检查才用的是用户真正选的那个模型。
 
 ## 我们依赖的 DSH 内部接口
 
