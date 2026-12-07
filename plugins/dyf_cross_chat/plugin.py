@@ -516,13 +516,14 @@ class CrossChatPlugin(MaiBotPlugin):
             # 一条消息发出去：文字 + 图片合成同一条（send.hybrid）
             segs: list[dict[str, Any]] = []
             if content:
-                # 把 @123456 拆成真正的 at 段，否则只是纯文字，对方收不到提醒
-                for piece in re.split(r"(@\d{5,12})", content):
+                # 模型有时写 @123456，有时直接写 CQ 码 [CQ:at,qq=123456]，
+                # 两种都拆成真实的 at 段；否则只是纯文字，对方收不到提醒。
+                for piece in re.split(r"(\[CQ:at,qq=\d{5,12}(?:,[^\]]*)?\]|@\d{5,12})", content):
                     if not piece:
                         continue
-                    m = re.fullmatch(r"@(\d{5,12})", piece)
+                    m = re.match(r"\[CQ:at,qq=(\d{5,12})", piece) or re.fullmatch(r"@(\d{5,12})", piece)
                     if m:
-                        segs.append({"type": "at", "data": {"qq": m.group(1)}})
+                        segs.append({"type": "at", "data": {"target_user_id": m.group(1)}})
                     else:
                         segs.append({"type": "text", "data": piece})
             img_total = 0
