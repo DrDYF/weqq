@@ -2,10 +2,10 @@
 """dyf.cross_chat —— 私聊里指派，让麦麦在指定群里开口。
 
 用法（只在私聊生效）：
-    @200000001 大家都来打MC          立即发到 200000001 群
-    @200000001 +30s 大家都来打MC     30 秒后发
-    @200000001 +5m  大家都来打MC     5 分钟后发
-    发 200000001 内容                同上（等价写法）
+    @1105779714 大家都来打MC          立即发到 1105779714 群
+    @1105779714 +30s 大家都来打MC     30 秒后发
+    @1105779714 +5m  大家都来打MC     5 分钟后发
+    发 1105779714 内容                同上（等价写法）
 
 目标一律按「QQ 群号」处理（不解析成 QQ 号）。
 """
@@ -26,18 +26,19 @@ from maibot_sdk import (
     HookHandler,
     MaiBotPlugin,
     PluginConfigBase,
+    Tool,
 )
-from maibot_sdk.types import ErrorPolicy, HookMode, HookOrder
+from maibot_sdk.types import ErrorPolicy, HookMode, HookOrder, ToolParamType, ToolParameterInfo
 
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import dyf_shared as S  # noqa: E402
 
-LOG_PATH = Path(r"C:\Users\YOUR_NAME\Desktop\UESTC\Agent\日程\cross_chat.log")
-PENDING_PATH = Path(r"C:\Users\YOUR_NAME\Desktop\UESTC\Agent\日程\cross_chat_pending.json")
-VOICE_SUPPRESS_PATH = Path(r"C:\Users\YOUR_NAME\Desktop\UESTC\Agent\日程\voice_suppress.json")
-MEDIA_DIR = Path(r"C:\Users\YOUR_NAME\Desktop\UESTC\Agent\日程\cross_chat_media")
+LOG_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat.log")
+PENDING_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat_pending.json")
+VOICE_SUPPRESS_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\voice_suppress.json")
+MEDIA_DIR = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat_media")
 
 # 去掉开头的 @机器人 / 昵称 / +1 之类；但 @数字（群号）和 @今/明/后 天 必须保留
 _PREFIX_TOKEN_RE = re.compile(r"^(?:<qqbot-at-user[^>]*/>|@(?![0-9今明后大])\S+\s*|\+\d+\s*)")
@@ -219,7 +220,7 @@ class AllowSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:1000000001", "qq:YOUR_OFFICIAL_OPENID"],
+        default_factory=lambda: ["qq:3428853925", "qq:3D59BA729912382B5B357C64459135FA"],
         description="允许使用的人（平台:用户ID），留空数组表示所有人",
     )
 
@@ -515,7 +516,15 @@ class CrossChatPlugin(MaiBotPlugin):
             # 一条消息发出去：文字 + 图片合成同一条（send.hybrid）
             segs: list[dict[str, Any]] = []
             if content:
-                segs.append({"type": "text", "data": content})
+                # 把 @123456 拆成真正的 at 段，否则只是纯文字，对方收不到提醒
+                for piece in re.split(r"(@\d{5,12})", content):
+                    if not piece:
+                        continue
+                    m = re.fullmatch(r"@(\d{5,12})", piece)
+                    if m:
+                        segs.append({"type": "at", "data": {"qq": m.group(1)}})
+                    else:
+                        segs.append({"type": "text", "data": piece})
             img_total = 0
             for item in (images or []):
                 try:
@@ -604,6 +613,61 @@ class CrossChatPlugin(MaiBotPlugin):
 
         _log(f"DELIVERED group={group_id} stream={stream_id} content={content[:60]}")
         return True, f"已让麦麦在群 {group_id} 说话：{content}"
+
+
+    @Tool(
+        "cross_chat_send",
+        description=(
+            "往指定的 QQ 群替主人发一条消息，可选延时。用于「去 XX 群说句话」「一分钟后在群 1105779714 发吃饭」这类请求。"
+            "group_id 只填群号数字；delay_seconds 填 0 表示马上发，填秒数表示延时发。"
+        ),
+        brief_description="往指定群代发消息",
+        parameters=[
+            ToolParameterInfo(name="group_id", param_type=ToolParamType.STRING, description="目标群号，只填数字，例如 1105779714"),
+            ToolParameterInfo(name="content", param_type=ToolParamType.STRING, description="要发送的文字内容"),
+            ToolParameterInfo(name="delay_seconds", param_type=ToolParamType.INTEGER, description="延时秒数，0 = 立即发送"),
+        ],
+        timeout_ms=120000,
+    )
+    async def tool_cross_chat_send(self, group_id: str = "", content: str = "", delay_seconds: int = 0, **kwargs: Any) -> str:
+        gid = re.sub(r"\D", "", str(group_id or ""))
+        text = str(content or "").strip()
+        if not gid:
+            return "群号没给，或者不是纯数字。"
+        if not text:
+            return "内容不能为空。"
+
+        platform = str(kwargs.get("platform") or "qq").strip() or "qq"
+        user_id = str(kwargs.get("user_id") or "").strip()
+        allow = (self._cfg.get("allow") or {}).get("allow_users")
+        if isinstance(allow, list) and allow and user_id and not S.is_allowed(platform, user_id, allow):
+            return f"{platform}:{user_id} 不在白名单里，不能代发。"
+
+        source = str(kwargs.get("stream_id") or kwargs.get("chat_id") or kwargs.get("session_id") or "")
+        delay = max(0, int(delay_seconds or 0))
+        if delay <= 0:
+            ok, detail = await self._deliver(platform, gid, text, source)
+            _log(f"TOOL send group={gid} ok={ok} content={text[:60]}")
+            return detail if ok else f"发送失败：{detail}"
+
+        limit = int((self._cfg.get("behavior") or {}).get("max_delay_seconds") or 2592000)
+        if delay > limit:
+            return f"时间太远（上限 {int(limit / 3600)} 小时），请缩短一些。"
+        due = time.time() + delay
+        item_id = f"{gid}:{int(due)}"
+        if (self._cfg.get("behavior") or {}).get("persist_pending", True):
+            self._pending_upsert({
+                "id": item_id,
+                "platform": platform,
+                "group_id": gid,
+                "content": text,
+                "source_stream": source,
+                "due": due,
+                "images": [],
+            })
+        self._spawn_delayed(platform, gid, text, source, delay, item_id, [])
+        _log(f"TOOL scheduled group={gid} delay={delay}s content={text[:60]}")
+        return f"已排程：约 {delay} 秒后在群 {gid} 发「{text}」。到点我会直接发出去。"
 
 
 def create_plugin() -> MaiBotPlugin:

@@ -304,46 +304,63 @@ class AgentBridgePlugin(MaiBotPlugin):
             unlocked = False
         full_access = bool(run.get("full_access")) or unlocked
 
-        args = [
-            str(dsh_exe),
-            "--expose-internals",
-            str(dsh_cli),
-            "--profile",
-            run["profile"],
-            "--patch",
-            str(patch),
-            *(["--permission-mode", "danger-full-access"] if full_access else []),
-            *(["--session-id", session_id] if session_id else []),
-            prompt,
-        ]
-
         creationflags = 0
         if os.name == "nt":
             creationflags = subprocess.CREATE_NO_WINDOW  # type: ignore[attr-defined]
 
-        proc = await asyncio.create_subprocess_exec(
-            *args,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            cwd=str(cwd),
-            env=env,
-            creationflags=creationflags,
-        )
-        try:
-            out, err = await asyncio.wait_for(proc.communicate(), timeout=run["timeout_sec"])
-        except asyncio.TimeoutError:
-            # 连同子进程树一起杀掉，避免 dsh/node 残留占内存
+        async def spawn(session_arg: str) -> tuple[bytes, bytes]:
+            args = [
+                str(dsh_exe),
+                "--expose-internals",
+                str(dsh_cli),
+                "--profile",
+                run["profile"],
+                "--patch",
+                str(patch),
+                *(["--permission-mode", "danger-full-access"] if full_access else []),
+                *(["--session-id", session_arg] if session_arg else []),
+                prompt,
+            ]
+            proc = await asyncio.create_subprocess_exec(
+                *args,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=str(cwd),
+                env=env,
+                creationflags=creationflags,
+            )
             try:
-                subprocess.run(
-                    ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                    capture_output=True,
-                    timeout=20,
-                    creationflags=creationflags,
-                )
-            except Exception:  # noqa: BLE001
-                proc.kill()
-            await asyncio.sleep(0.5)
+                return await asyncio.wait_for(proc.communicate(), timeout=run["timeout_sec"])
+            except asyncio.TimeoutError:
+                # 连同子进程树一起杀掉，避免 dsh/node 残留占内存
+                try:
+                    subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                        capture_output=True,
+                        timeout=20,
+                        creationflags=creationflags,
+                    )
+                except Exception:  # noqa: BLE001
+                    proc.kill()
+                await asyncio.sleep(0.5)
+                raise
+
+        try:
+            out, err = await spawn(session_id)
+        except asyncio.TimeoutError:
             return "", f"任务超过 {run['timeout_sec']} 秒被中止"
+
+        # 桌面端开着同一个会话时，dsh 会拒绝：session "..." is already owned by an active write handle。
+        # 这时换一个新会话重跑，别让整单直接失败。
+        if session_id:
+            low = err.decode("utf-8", "replace").lower()
+            if "is already owned" in low or "does not exist" in low:
+                logger.warning("[agent_bridge] 会话 %s 被占用或不存在，改用新会话重跑", session_id)
+                try:
+                    out, err = await spawn("")
+                except asyncio.TimeoutError:
+                    return "", f"任务超过 {run['timeout_sec']} 秒被中止"
+
         return out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
 
     # ----- 会话复用 + 任务记忆 -----
