@@ -1,0 +1,25 @@
+# MaiBot > config/bot_config.toml 的 [agent] 段模板
+# 用法：复制需要的字段到真实配置里，真实 QQ 号/token 只写在本地，不进仓库。
+
+[agent]
+enabled = true
+allow_users = ["qq:1000000001"]
+allow_groups = []
+
+# dsh_desktop 复用正在运行的 DSH 桌面，无需 API key（推荐）
+# dsh          起 dsh --profile acp 子进程，需要 CLI 侧模型凭据
+# custom       其他 ACP 程序
+connection = "dsh_desktop"
+desktop_manifest = ""
+acp_command = "dsh"
+acp_args = []
+acp_cwd = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent"
+acp_remote_cwd = ""
+mcp_port = 0
+acp_env = {}
+acp_model = ""
+acp_timeout = 120.0
+
+# 实验性：用外部 Planner 替换本体 Planner（按聊天流白名单）
+planner_enabled = false
+planner_sessions = []

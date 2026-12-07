@@ -1,0 +1,14 @@
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[store]
+path = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/记忆/记忆.jsonl"
+
+[access]
+allow_users = ["qq:1000000001", "qq:YOUR_OFFICIAL_OPENID", "qq_official:YOUR_OFFICIAL_OPENID"]
+
+[recall]
+enabled = true
+max_items = 4
+min_overlap = 1

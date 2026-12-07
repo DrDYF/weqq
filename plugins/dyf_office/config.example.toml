@@ -1,0 +1,35 @@
+# Office 插件：文档生成 + 文件读取（合并自 dyf_docgen / dyf_file_reader）
+
+[plugin]
+config_version = "2.0.0"
+enabled = true
+
+[output]
+root = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent"
+auto_send = true
+font_cn = "微软雅黑"
+
+[reader]
+inbox_dir = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/素材/inbox"
+auto_read = true
+max_file_mb = 60
+max_chars = 6000
+max_pdf_pages = 60
+pdftotext = "pdftotext"
+pdftoppm = "pdftoppm"
+
+[vision]
+enabled = true
+model_name = "cn:deepseek-v4.1-flash"
+max_pages = 8
+dpi = 150
+
+[retention]
+enabled = true
+inbox_max_age_days = 1
+artifacts_max_age_days = 30
+artifacts_max_files = 800
+artifacts_max_mb = 2048
+
+[access]
+allow_users = ["qq:1000000001"]

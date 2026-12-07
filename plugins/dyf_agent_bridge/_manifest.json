@@ -1,0 +1,39 @@
+{
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "name": "Agent 桥接 | Agent Bridge",
+  "description": "把复杂任务交给 dsh（headless 一次性进程）真正动手做：写代码、跑脚本、批量处理文件。仅主人私聊可用。",
+  "author": {
+    "name": "DrDYF",
+    "url": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "host_application": {
+    "min_version": "1.4.0",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "files.upload",
+    "files.send",
+    "send.text",
+    "send.image",
+    "maisaka.context.append",
+    "maisaka.proactive.trigger"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension",
+  "id": "dyf.agent_bridge"
+}

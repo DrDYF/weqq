@@ -1,0 +1,36 @@
+{
+  "manifest_version": 2,
+  "version": "1.0.0",
+  "name": "全局记忆 | Global Memory",
+  "description": "白名单用户说「记住…」即确定性写入；任何群/私聊提问都会自动检索并注入。",
+  "author": {
+    "name": "DrDYF",
+    "url": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "host_application": {
+    "min_version": "1.4.0",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "llm.generate",
+    "send.text",
+    "send.image"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension",
+  "id": "dyf.memory"
+}

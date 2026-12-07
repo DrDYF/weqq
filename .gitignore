@@ -1,0 +1,41 @@
+# 运行日志
+logs/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# 本地真实配置与凭据（只提交 *.example.*）
+*.local.*
+config.local.*
+cookies.json
+cookies*.json
+oap_session.json
+*qq-session-*.json
+*_token.txt
+*onebot-token*
+webui-password*
+.credentials*
+*.pem
+*.key
+
+# 运行时数据
+data/
+temp/
+*.db
+*.db-wal
+*.db-shm
+*.jsonl
+
+# 备份
+*.bak
+*.bak-*
+*_back/
+
+# 系统
+.DS_Store
+Thumbs.db
+desktop.ini

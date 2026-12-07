@@ -1,0 +1,39 @@
+{
+  "manifest_version": 2,
+  "version": "2.0.0",
+  "name": "Office | 文档生成与读取",
+  "description": "生成真正的 docx/pptx/xlsx；读取聊天文件与本地文档（docx/pdf/xlsx/pptx/图片，扫描件走视觉转录）。含产物保留策略。",
+  "author": {
+    "name": "DrDYF",
+    "url": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Dr-DYF/maibot-voice-reply"
+  },
+  "host_application": {
+    "min_version": "1.4.0",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "files.upload",
+    "files.send",
+    "llm.generate",
+    "send.text",
+    "send.image",
+    "api.call"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension",
+  "id": "dyf.office"
+}

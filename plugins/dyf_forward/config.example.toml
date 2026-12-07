@@ -1,0 +1,34 @@
+# 指定人转发：监控指定 QQ 号说的话，原样转发到通知群（纯文本或图文）
+# 生效前提：MaiBot 用个人号（NapCat）适配器，且通知群已连接
+
+[plugin]
+config_version = "1.0.0"
+enabled = false
+
+[watch]
+# 转发到的通知群号（可多个）
+target_groups = ["200000001"]
+
+# 转发后目标群静默秒数（0 = 不静默，机器人可能对转发内容补话）
+mute_target_seconds = 90
+
+# 转发时带上发送者昵称
+prefix_nickname = false
+
+# 转发时标注来源（群号 / 私聊）
+include_source = false
+
+# 忽略的发送者（默认忽略机器人自己，防止自转发循环）
+ignore_users = ["1000000002"]
+
+# ---- 监控账号：一个账号一条规则，关键词各管各的 ----
+# keywords 留空数组 = 这个账号说啥都转发
+# keywords 填了词 = 只有文本包含其中任意一个才转发
+
+[[watch.rules]]
+user = "1000000001"
+keywords = ["通知"]
+
+[[watch.rules]]
+user = "2574991468"
+keywords = ["@全体成员", "通知"]

@@ -1,0 +1,37 @@
+# Agent 桥接插件配置（改完保存即热加载）
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[run]
+enabled = true
+dsh_exe = "D:/DeepSeek Harness/DeepSeek Harness.exe"
+dsh_cli = "D:/DeepSeek Harness/resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js"
+dsh_patch = "D:/MaiBot/plugins/dyf_agent_bridge/dsh_patch.yml"
+profile = "headless"
+# 本机网关的 key（DeepSeek v4.1 Flash）
+api_key = "YOUR_TRANSLATE_KEY"
+cwd = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent"
+timeout_sec = 150
+max_output_chars = 1500
+auto_send_files = true
+auto_send_max_mb = 20
+full_access = true
+queue_enabled = true
+
+[access]
+allow_users = ["qq:1000000001", "qq:930640769", "qq:YOUR_OFFICIAL_OPENID", "qq_official:YOUR_OFFICIAL_OPENID"]
+allow_in_group = false
+reuse_session = true
+task_dir = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/_任务"
+
+[reminder]
+enabled = true
+tick_seconds = 60
+advance_minutes = 30
+lookahead_days = 7
+missed_hours = 48
+target_chat = ""
+# 多目标：私聊 + 群（NapCat 的 stream_id 形式）
+target_chats = ["qq_private_1000000001", "qq_group_200000001"]

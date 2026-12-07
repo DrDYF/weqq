@@ -1,0 +1,41 @@
+{
+  "manifest_version": 2,
+  "id": "dyf.cross_chat",
+  "name": "跨会话代发 | Cross Chat Sender",
+  "version": "1.0.0",
+  "description": "在私聊里说「@群号 内容」或「@群号 +30s 内容」，让麦麦在那个群里开口。使用官方能力 chat.get_stream_by_group_id / chat.open_session / maisaka.context.append / maisaka.proactive.trigger。",
+  "author": {
+    "name": "DrDYF",
+    "url": "https://github.com/Dr-YDF/maibot-voice-reply"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Dr-YDF/maibot-voice-reply"
+  },
+  "host_application": {
+    "min_version": "1.4.4",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "send.text",
+    "chat.get_stream_by_group_id",
+    "chat.get_group_streams",
+    "chat.open_session",
+    "maisaka.context.append",
+    "maisaka.proactive.trigger",
+    "send.image",
+    "send.hybrid"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension"
+}

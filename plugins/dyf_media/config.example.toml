@@ -1,0 +1,153 @@
+[plugin]
+# 配置结构版本：Host 用它判断是否要升级配置文件结构，别手改
+config_version = "2.0.0"
+# 插件总开关：false 时 Host 直接不激活本插件（[enable].enabled 是「要不要转语音」的动作开关）
+enabled = true
+# 麦麦语音回复插件配置（改完保存即可热加载，无需重启）
+# 音频由本机 GPT-SoVITS api_v2.py 合成，音色档案复用 D:\AI\tts-service\voices.json
+
+[enable]
+# 总开关：false 时插件完全不动出站消息
+enabled = true
+# 每条文字回复被转成语音的概率（0 ~ 1）
+probability = 0.5
+# 打开后会把每次判定结果与合成耗时写进日志，方便调试
+debug = false
+decision_ttl_seconds = 180
+
+[tts]
+# GPT-SoVITS api_v2.py 服务地址
+server = "http://127.0.0.1:9880"
+# voices.json 里的音色档案名（hxt-pt = 带参考文本的 hxt）
+profile = "hxt-pt"
+voices_json = "D:/AI/tts-service/voices.json"
+gptsovits_root = "D:/AI/GPT-SoVITS-v2pro"
+speed_factor = 1.0
+# 合成输出格式：wav 原样最稳；嫌 base64 太大可改 ogg / aac
+media_type = "wav"
+http_timeout_seconds = 90.0
+# 插件加载时预置一次权重（api_v2 默认权重可能不是 hxt）
+pin_on_load = true
+
+[length]
+# 中文语速估算：每秒约几个字，用来把「秒」换算成字数预算（实测 hxt ~5.1 字/秒）
+chars_per_second = 5.0
+# 单条语音建议上限（秒）：超过就按句边界拆，只把前一段做成语音
+single_segment_max_seconds = 20.0
+# 整条语音硬上限（秒）：超出部分降级成文字跟在语音后面
+total_max_seconds = 60.0
+# 太短（1 个字）没必要做语音
+min_chars = 2
+# 太长（默认 400 字）直接放弃转语音，避免一次合成卡太久
+max_chars = 400
+
+[filter]
+# 只处理这些平台（NapCat / OneBot 适配器上报为 qq）
+platforms = ["qq"]
+# 空 = 群聊 + 私聊都处理；可填 ["group"] 或 ["private"]
+scopes = []
+# 群白名单：非空时只有这些群才转语音
+group_allowlist = []
+# 群黑名单：这些群永不转语音
+group_blocklist = []
+# 用户白名单/黑名单（私聊同理），留空表示不限制
+user_allowlist = []
+user_blocklist = []
+# 消息里带图片/文件等插件不认识的段时，整条跳过而不是硬转
+skip_if_non_text_component = true
+# 带引用的消息不转语音（引用+语音在 QQ 里会变成空消息）
+skip_when_quote = true
+# 正文含兑换码/卡号/密钥/长数字时不做语音（念出来没法用）
+skip_when_contains_code = true
+# ===== 图像部分（合并自 dyf_imagegen）=====
+
+[image]
+enabled = true
+api_base = "https://api.siliconflow.cn/v1"
+api_key = "YOUR_SILICONFLOW_KEY"
+# 模型回退链：第一个失败自动换下一个
+models = [
+    "Kwai-Kolors/Kolors",
+    "Tongyi-MAI/Z-Image-Turbo",
+]
+default_size = "1024x1024"
+steps = 25
+guidance = 7.5
+negative_prompt = "低质量, 模糊, 畸形手指, 多余肢体, 水印, 文字, 签名, lowres, bad anatomy"
+quality_suffix = ", best quality, highly detailed, sharp focus, professional lighting"
+auto_translate = false
+translate_base = "http://127.0.0.1:7863/v1"
+translate_key = "YOUR_TRANSLATE_KEY"
+translate_model = "cn:hy3"
+translate_fallbacks = [
+    "cn:minimax-m3.1-flash",
+    "deepseek-v4.1-flash",
+]
+
+[image.model_size_map]
+"Kwai-Kolors/Kolors" = "1024x1024"
+"Tongyi-MAI/Z-Image-Turbo" = "1024x1024"
+"Qwen/Qwen-Image" = "1328x1328"
+
+[diagram]
+enabled = true
+browser = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+width = 900
+height = 520
+scale = 2
+background = "#ffffff"
+
+[card]
+enabled = true
+width = 880
+accent = "#e2607a"
+background = "#fff9fb"
+max_chars = 2600
+
+[output]
+root = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/素材"
+auto_send = true
+
+[retention]
+enabled = true
+max_age_days = 30.0
+max_files = 800
+max_mb = 2048
+
+[access]
+allow_users = ["qq:1000000001"]
+allow_in_group = true
+allow_groups = [
+    "qq:200000001",
+    "qq:200000003",
+]
+
+[img2img]
+enabled = true
+engine = "anima"
+anima_model = "anima-base-v1.0.safetensors"
+anima_clip = "qwen_3_06b_base.safetensors"
+anima_clip_type = "qwen_image"
+anima_vae = "qwen_image_vae.safetensors"
+anima_steps = 22
+anima_cfg = 3.5
+anima_sampler = "euler"
+anima_scheduler = "simple"
+structure_patch = "anima-lllite-lineart-1.safetensors"
+structure_strength = 1.1
+structure_denoise = 0.55
+canny_low = 0.3
+canny_high = 0.7
+base_url = "http://127.0.0.1:8188"
+comfy_input = "D:/AI/ComfyUI/input"
+model = "Illustrious-XL-v2.0.safetensors"
+strength = 0.32
+steps = 26
+cfg = 5.5
+sampler = "dpmpp_2m"
+scheduler = "karras"
+quality_suffix = ", masterpiece, best quality, intricate details, soft lighting, depth of field"
+negative_prompt = "lowres, worst quality, low quality, jpeg artifacts, blurry, bad anatomy, bad hands, extra fingers, watermark, signature, text, username, error, cropped, out of frame"
+max_side = 1024
+source_ttl = 1800
+timeout = 240

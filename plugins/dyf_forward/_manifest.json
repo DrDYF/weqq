@@ -1,0 +1,38 @@
+{
+  "manifest_version": 2,
+  "id": "dyf.forward",
+  "name": "指定人转发 | Forward Watched User",
+  "version": "1.0.0",
+  "description": "监控指定 QQ 号在任何群/私聊说的话，把文字原样转发到指定通知群（纯文本模式）。",
+  "author": {
+    "name": "DrDYF",
+    "url": "https://github.com/Dr-YDF/maibot-voice-reply"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/Dr-YDF/maibot-voice-reply"
+  },
+  "host_application": {
+    "min_version": "1.4.4",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "send.text",
+    "chat.get_stream_by_group_id",
+    "chat.open_session",
+    "send.hybrid",
+    "message.get_by_id"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension"
+}
