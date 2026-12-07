@@ -286,9 +286,13 @@ class AgentBridgePlugin(MaiBotPlugin):
 
         # dsh 的 --session-id 只能接已存在的会话，传个不存在的会直接报错退出，
         # 结果是任务根本没跑、却报“做完了”。所以先确认会话在磁盘上真存在。
-        if session_id and not self._session_exists(cwd, session_id):
-            logger.warning("[agent_bridge] 会话 %s 在 %s 下不存在，本次新建会话", session_id, cwd)
-            session_id = ""
+        if session_id:
+            resolved = self._session_resolve(cwd, session_id)
+            if resolved:
+                session_id = resolved
+            else:
+                logger.warning("[agent_bridge] 会话 %s 在 %s 下不存在，本次新建会话", session_id, cwd)
+                session_id = ""
 
         # 写入范围：full_access=true（或对话里临时解锁）时给满权限。
         # headless 默认是 workspace-write，只能写 cwd 之下，桌面上建个文件都会被拒。
@@ -374,18 +378,24 @@ class AgentBridgePlugin(MaiBotPlugin):
         return Path.home() / ".dsh" / "sessions" / f"--{slug}--"
 
     def _session_ids(self, cwd: Path) -> set[str]:
-        """列出该工作目录下 dsh 已有的会话 id。"""
+        """列出该工作目录下 dsh 已有的会话名。
+
+        注意：dsh 认的会话名是**目录名**（`session-<uuid>`），不是裸 uuid。
+        裸 uuid 传进去会报 does not exist，所以这里不做任何裁剪。
+        """
         root = self._session_store_dir(cwd)
         if not root.is_dir():
             return set()
-        ids: set[str] = set()
-        for entry in root.iterdir():
-            name = entry.name
-            ids.add(name[len("session-"):] if name.startswith("session-") else name)
-        return ids
+        return {entry.name for entry in root.iterdir()}
 
-    def _session_exists(self, cwd: Path, session_id: str) -> bool:
-        return session_id in self._session_ids(cwd)
+    def _session_resolve(self, cwd: Path, session_id: str) -> str:
+        """把存的会话 id 归一成 dsh 认的目录名；找不到返回空串。"""
+        ids = self._session_ids(cwd)
+        if session_id in ids:
+            return session_id
+        if f"session-{session_id}" in ids:
+            return f"session-{session_id}"
+        return ""
 
     def _session_save(self, chat_id: str, session_id: str) -> None:
         data = self._chat_sessions()
@@ -393,21 +403,23 @@ class AgentBridgePlugin(MaiBotPlugin):
         self._sessions_path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def _adopt_session(self, chat_id: str, cwd: Path, before: set[str]) -> str:
-        """跑完回填：把这次新建出来的会话绑给该聊天流，让下次能接上。"""
+        """跑完回填：把这次新建出来的会话（目录名）绑给该聊天流，让下次能接上。"""
         if not chat_id:
             return ""
-        fresh = self._session_ids(cwd) - before
+        root = self._session_store_dir(cwd)
+        fresh = []
+        for name in self._session_ids(cwd) - before:
+            # 只认真写了日志的会话，空目录（跑挂的）别记下来
+            if any(p.is_file() and p.stat().st_size > 0 for p in (root / name).iterdir()):
+                fresh.append(name)
         if not fresh:
             return ""
-        root = self._session_store_dir(cwd)
 
-        def stamp(session_id: str) -> float:
-            for name in (f"session-{session_id}", session_id):
-                try:
-                    return (root / name).stat().st_mtime
-                except OSError:
-                    continue
-            return 0.0
+        def stamp(name: str) -> float:
+            try:
+                return (root / name).stat().st_mtime
+            except OSError:
+                return 0.0
 
         newest = max(fresh, key=stamp)
         self._session_save(chat_id, newest)
