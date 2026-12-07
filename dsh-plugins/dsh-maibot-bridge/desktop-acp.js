@@ -89,14 +89,15 @@ export function applyDesktopACP(ctx, stream, owners) {
     return result.outcome.outcome === 'selected' && result.outcome.optionId === 'allow-once' ? 'allowed-once' : 'rejected'
   })
   function currentSelection(record) {
-  // DSH >= 0.2.2 moved per-agent selection to the agentDefaultModel service.
-  try {
-    if (ctx.agentDefaultModel && typeof ctx.agentDefaultModel.currentSelection === 'function') {
-      return ctx.agentDefaultModel.currentSelection()
-    }
-  } catch (error) { void error }
-  return currentSelection(record)
-}
+    // DSH >= 0.2.2 moved per-agent selection to the agentDefaultModel service.
+    try {
+      if (ctx.agentDefaultModel && typeof ctx.agentDefaultModel.currentSelection === 'function') {
+        return ctx.agentDefaultModel.currentSelection()
+      }
+    } catch (error) { void error }
+    // Fallback for older DSH builds that still expose agents.selectionFor().
+    return ctx.sessionController.agents.selectionFor(record.agent).current
+  }
 
 async function options(record) {
     const selection = currentSelection(record)
