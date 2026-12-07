@@ -14,7 +14,6 @@ import asyncio
 import json
 import re
 from datetime import datetime
-import uuid
 import logging
 import os
 import subprocess
@@ -122,7 +121,7 @@ class RunSection(PluginConfigBase):
     )
     profile: str = Field(default="headless", description="dsh 画像：headless 表示跑完就退出")
     api_key: str = Field(default="", description="模型 key（会以 DSH_LLM_KEY 注入子进程）")
-    cwd: str = Field(default="C:/Users/YOUR_NAME/Desktop/UESTC/Agent", description="子进程工作目录")
+    cwd: str = Field(default="C:/Users/Dr_DYF/Desktop/UESTC/Agent", description="子进程工作目录")
     timeout_sec: int = Field(default=150, ge=30, le=900, description="单次任务超时（秒）")
     max_output_chars: int = Field(default=1500, ge=200, le=6000, description="返回给模型的输出上限")
     enabled: bool = Field(default=True, description="总开关")
@@ -134,7 +133,7 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:1000000001"], description="允许调用的会话归属（qq:<QQ号>）"
+        default_factory=lambda: ["qq:3428853925"], description="允许调用的会话归属（qq:<QQ号>）"
     )
     allow_in_group: bool = Field(default=False, description="是否允许在群里调用（默认禁止）")
 
@@ -228,7 +227,7 @@ class AgentBridgePlugin(MaiBotPlugin):
                 "auto_send_files": _to_bool(run.get("auto_send_files"), True),
                 "auto_send_max_mb": int(run.get("auto_send_max_mb") or 20),
                 "full_access": _to_bool(run.get("full_access"), False),
-                "task_dir": str(run.get("task_dir") or "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/_任务"),
+                "task_dir": str(run.get("task_dir") or "C:/Users/Dr_DYF/Desktop/UESTC/Agent/_任务"),
                 "reuse_session": _to_bool(run.get("reuse_session"), True),
                 "enabled": _to_bool(run.get("enabled"), True),
             },
@@ -282,6 +281,25 @@ class AgentBridgePlugin(MaiBotPlugin):
         # 直接以 node 态起主程序，参数按列表传：绕开 cmd.exe 的引号规则（路径里有空格）
         prompt = " ".join((_TASK_PREAMBLE + task).split())
         env["ELECTRON_RUN_AS_NODE"] = "1"
+        cwd = Path(run["cwd"])
+        cwd.mkdir(parents=True, exist_ok=True)
+
+        # dsh 的 --session-id 只能接已存在的会话，传个不存在的会直接报错退出，
+        # 结果是任务根本没跑、却报“做完了”。所以先确认会话在磁盘上真存在。
+        if session_id and not self._session_exists(cwd, session_id):
+            logger.warning("[agent_bridge] 会话 %s 在 %s 下不存在，本次新建会话", session_id, cwd)
+            session_id = ""
+
+        # 写入范围：full_access=true（或对话里临时解锁）时给满权限。
+        # headless 默认是 workspace-write，只能写 cwd 之下，桌面上建个文件都会被拒。
+        try:
+            import time as _time
+
+            unlocked = _time.time() < float(getattr(self, "_unlock_until", 0.0) or 0.0)
+        except Exception:  # noqa: BLE001
+            unlocked = False
+        full_access = bool(run.get("full_access")) or unlocked
+
         args = [
             str(dsh_exe),
             "--expose-internals",
@@ -290,11 +308,10 @@ class AgentBridgePlugin(MaiBotPlugin):
             run["profile"],
             "--patch",
             str(patch),
+            *(["--permission-mode", "danger-full-access"] if full_access else []),
             *(["--session-id", session_id] if session_id else []),
             prompt,
         ]
-        cwd = Path(run["cwd"])
-        cwd.mkdir(parents=True, exist_ok=True)
 
         creationflags = 0
         if os.name == "nt":
@@ -339,12 +356,63 @@ class AgentBridgePlugin(MaiBotPlugin):
             return {}
 
     def _session_for(self, chat_id: str, *, reset: bool = False) -> str:
-        """按聊天流绑定 dsh 会话 id，持久化到磁盘（重启不丢）。"""
+        """取该聊天流绑定的 dsh 会话 id。没有就返回空串，由 dsh 新建、跑完再回填。
+
+        以前这里凭空生成一个 uuid 传 `--session-id`，但那个会话根本不存在，
+        dsh 会直接拒绝：session "..." does not exist; omit --session-id to start a new Session。
+        """
         data = self._chat_sessions()
-        if reset or not data.get(chat_id):
-            data[chat_id] = str(uuid.uuid4())
+        if reset:
+            data.pop(chat_id, None)
             self._sessions_path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-        return data[chat_id]
+            return ""
+        return str(data.get(chat_id) or "")
+
+    def _session_store_dir(self, cwd: Path) -> Path:
+        """dsh 按工作目录分目录存会话：--<路径里的 / \\ : 换成 ->--"""
+        slug = re.sub(r"[\\/:]+", "-", str(cwd))
+        return Path.home() / ".dsh" / "sessions" / f"--{slug}--"
+
+    def _session_ids(self, cwd: Path) -> set[str]:
+        """列出该工作目录下 dsh 已有的会话 id。"""
+        root = self._session_store_dir(cwd)
+        if not root.is_dir():
+            return set()
+        ids: set[str] = set()
+        for entry in root.iterdir():
+            name = entry.name
+            ids.add(name[len("session-"):] if name.startswith("session-") else name)
+        return ids
+
+    def _session_exists(self, cwd: Path, session_id: str) -> bool:
+        return session_id in self._session_ids(cwd)
+
+    def _session_save(self, chat_id: str, session_id: str) -> None:
+        data = self._chat_sessions()
+        data[chat_id] = session_id
+        self._sessions_path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def _adopt_session(self, chat_id: str, cwd: Path, before: set[str]) -> str:
+        """跑完回填：把这次新建出来的会话绑给该聊天流，让下次能接上。"""
+        if not chat_id:
+            return ""
+        fresh = self._session_ids(cwd) - before
+        if not fresh:
+            return ""
+        root = self._session_store_dir(cwd)
+
+        def stamp(session_id: str) -> float:
+            for name in (f"session-{session_id}", session_id):
+                try:
+                    return (root / name).stat().st_mtime
+                except OSError:
+                    continue
+            return 0.0
+
+        newest = max(fresh, key=stamp)
+        self._session_save(chat_id, newest)
+        logger.info("[agent_bridge] 回填会话 %s → %s", chat_id[:12], newest)
+        return newest
 
     def _task_file(self, chat_id: str) -> Path:
         safe = "".join(ch for ch in chat_id if ch.isalnum() or ch in "-_") or "default"
@@ -634,11 +702,13 @@ class AgentBridgePlugin(MaiBotPlugin):
             task = f"（开头请先读 {memo} 了解之前做过什么，再开始）\n" + task
         cwd = Path(self._cfg["run"]["cwd"])
         before = _snapshot(cwd)
+        before_ids = self._session_ids(cwd)
         try:
             out, err = await self._run_dsh(task, dsh_session)
         finally:
             if progress is not None:
                 progress.cancel()
+        self._adopt_session(chat_id, cwd, before_ids)
         after = _snapshot(cwd)
         limit = self._cfg["run"]["max_output_chars"]
         _auto = _diff_snapshot(before, after)
@@ -750,16 +820,25 @@ class AgentBridgePlugin(MaiBotPlugin):
         except Exception:  # noqa: BLE001
             pass
 
+        before_ids = self._session_ids(cwd)
         status, summary = "done", ""
         try:
             out, err = await asyncio.wait_for(self._run_dsh(task, dsh_session), timeout=limit_sec + 60)
-            summary = (out or err or "").strip()[:600]
+            out_text = (out or "").strip()
+            err_text = (err or "").strip()
+            if out_text:
+                summary = out_text[:600]
+            else:
+                # 没有 stdout 就是没干成事，别把 stderr 当成果报成“做完了”
+                status = "failed"
+                summary = err_text[:600] or "dsh 没有输出任何结果"
         except asyncio.TimeoutError:
             status = "timeout"
             summary = f"超过 {limit_sec} 秒未完成，已中止。"
         except Exception as exc:  # noqa: BLE001
             status = "failed"
             summary = f"执行出错：{exc}"
+        self._adopt_session(chat_id, cwd, before_ids)
 
         after = _snapshot(cwd)
         changed = _diff_snapshot(before, after)
@@ -790,6 +869,9 @@ class AgentBridgePlugin(MaiBotPlugin):
             self._append_task_memory(chat_id, record.get("task", ""), summary)
             head = {"done": "做完了", "timeout": "超时了", "failed": "出错了"}.get(status, "结束了")
             tail = f"\n{sent}" if sent else ""
+            brief = " ".join(summary.split())
+            if brief:
+                tail += f"\n{brief[:300]}{'…' if len(brief) > 300 else ''}"
             try:
                 await self.ctx.send.text(f"单 {record['id']} {head}，用时 {record.get('elapsed_sec')} 秒。{tail}", chat_id)
             except Exception:  # noqa: BLE001
