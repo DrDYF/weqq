@@ -414,6 +414,29 @@ class AgentBridgePlugin(MaiBotPlugin):
             return f"session-{session_id}"
         return ""
 
+    def _session_drop(self, chat_id: str, cwd: Path) -> str:
+        """删掉该聊天流上一轮绑定的会话目录，返回被删的名字。
+
+        会话策略：一次任务一个会话。不删的话，每换一次会话就多一个目录，
+        dsh 的 session-* 会随任务次数线性堆积（实测一晚上调试留下 11 个）。
+        """
+        sid = self._session_for(chat_id)
+        if not sid:
+            return ""
+        root = self._session_store_dir(cwd)
+        ids = self._session_ids(cwd)
+        target = sid if sid in ids else (f"session-{sid}" if f"session-{sid}" in ids else "")
+        if target:
+            try:
+                import shutil as _shutil
+
+                _shutil.rmtree(root / target)
+                logger.info("[agent_bridge] 已删除上一轮会话 %s", target)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[agent_bridge] 删除旧会话 %s 失败（可能被占用）：%s", target, exc)
+        self._session_for(chat_id, reset=True)
+        return target
+
     def _session_save(self, chat_id: str, session_id: str) -> None:
         data = self._chat_sessions()
         data[chat_id] = session_id
@@ -721,10 +744,13 @@ class AgentBridgePlugin(MaiBotPlugin):
             pass
         started = _t.time()
         progress = asyncio.create_task(self._progress_loop(started, limit_sec, chat_id)) if chat_id else None
-        # 会话复用：同一聊天固定一个 dsh 会话，能接上上一轮
+        # 会话策略：reuse_session=true 才接上上一轮；否则先删旧会话再开新的
         dsh_session = ""
-        if self._cfg["run"].get("reuse_session", True) and chat_id:
-            dsh_session = self._session_for(chat_id)
+        if chat_id:
+            if self._cfg["run"].get("reuse_session", True):
+                dsh_session = self._session_for(chat_id)
+            else:
+                self._session_drop(chat_id, Path(self._cfg["run"]["cwd"]))
         # 任务记忆：让新会话先读它，等效“有记忆但不背历史包袱”
         memo = self._task_file(chat_id) if chat_id else None
         if memo and memo.exists():
@@ -837,7 +863,12 @@ class AgentBridgePlugin(MaiBotPlugin):
         started = _t.time()
         cwd = Path(self._cfg["run"]["cwd"])
         before = _snapshot(cwd)
-        dsh_session = self._session_for(chat_id) if chat_id and self._cfg["run"].get("reuse_session", True) else ""
+        dsh_session = ""
+        if chat_id:
+            if self._cfg["run"].get("reuse_session", True):
+                dsh_session = self._session_for(chat_id)
+            else:
+                self._session_drop(chat_id, cwd)
         memo = self._task_file(chat_id) if chat_id else None
         if memo and memo.exists():
             task = f"（开头请先读 {memo} 了解之前做过什么，再开始）\n" + task
