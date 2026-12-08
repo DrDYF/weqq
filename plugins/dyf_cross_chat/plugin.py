@@ -38,6 +38,7 @@ import dyf_shared as S  # noqa: E402
 LOG_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat.log")
 PENDING_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat_pending.json")
 VOICE_SUPPRESS_PATH = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\voice_suppress.json")
+SELF_TARGET = "self:"   # 目标写「我/自己/这里」：发回当前会话
 MEDIA_DIR = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat_media")
 
 # 去掉开头的 @机器人 / 昵称 / +1 之类；但 @数字（群号）和 @今/明/后 天 必须保留
@@ -61,7 +62,7 @@ def _strip_prefix(text: str, keep: frozenset[str] = frozenset()) -> str:
 
 # 指令解析：@群号 [时间] 内容
 # 目标可以是群号、群名或 [aliases] 里的别名；数字优先
-_HEAD_RE = re.compile(r"^(?:@|发到|发群|发)\s*([0-9]{5,12}|[^\s@]{1,16})\s+(.*)$", re.IGNORECASE | re.DOTALL)
+_HEAD_RE = re.compile(r"^(?:@|发到|发群|提醒|发)\s*([0-9]{5,12}|[^\s@]{1,16})\s+(.*)$", re.IGNORECASE | re.DOTALL)
 _TIME_WORDS = {"今", "明", "后", "大后", "今天", "明天", "后天", "大后天"}
 _REL_RE = re.compile(r"^\+\s*(\d+)\s*(秒|s|分|m|时|h)?\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _ABS_FULL_RE = re.compile(r"^@\s*(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})\s*(.*)$", re.DOTALL)
@@ -381,9 +382,11 @@ class CrossChatPlugin(MaiBotPlugin):
             self._spawn_delayed(platform, group_id, content, source_stream, remain, item_id, image_paths)
             if (self._cfg.get("behavior") or {}).get("ack", True):
                 if merged:
-                    await self._ack(source_stream, f"同一时刻已有任务，已合并为一条（{when_note} 在群 {group_id}）：{content}")
+                    where = "这里" if group_id == SELF_TARGET else f"群 {group_id}"
+                    await self._ack(source_stream, f"同一时刻已有任务，已合并为一条（{when_note} 在{where}）：{content}")
                 else:
-                    await self._ack(source_stream, f"好，{when_note}（约 {int(delay)} 秒后）在群 {group_id} 发：{content}")
+                    where = "这里" if group_id == SELF_TARGET else f"群 {group_id}"
+                    await self._ack(source_stream, f"好，{when_note}（约 {int(delay)} 秒后）在{where}发：{content}")
             _log(f"SCHEDULED group={group_id} delay={delay}s by {platform}:{user_id} id={item_id} merged={merged}")
             return {"action": "abort", "custom_result": {"reason": "dyf.cross_chat 已排程"}}
         except Exception as exc:  # noqa: BLE001
@@ -545,6 +548,8 @@ class CrossChatPlugin(MaiBotPlugin):
     async def _resolve_target(self, platform: str, token: str) -> tuple[str, str]:
         """把 @后面那串 变成真群号：数字直接用，别名查配置，其余按群名匹配。"""
         token = str(token or "").strip()
+        if token in ("我", "自己", "这里"):
+            return SELF_TARGET, ""
         if token.isdigit() and 5 <= len(token) <= 12:
             return token, ""
 
@@ -577,6 +582,16 @@ class CrossChatPlugin(MaiBotPlugin):
         return "", f"「{token}」匹配到多个群，写全名或在 [aliases] 里加别名：{names}"
 
     async def _deliver(self, platform: str, group_id: str, content: str, source: str, images: list[str] | None = None) -> tuple[bool, str]:
+        if group_id == SELF_TARGET:
+            # 目标是「我」：发回发起命令的那个会话，不做流解析
+            try:
+                await self.ctx.send.text(content or "（空）", source)
+                _log(f"DELIVER self -> {source}: {content[:60]}")
+                return True, "已发到这里"
+            except Exception as exc:  # noqa: BLE001
+                _log(f"DELIVER self FAILED: {exc}")
+                return False, f"发送失败：{exc}"
+
         stream_id = await self._resolve_stream(platform, group_id)
         if not stream_id:
             _log(f"DELIVER FAILED group={group_id} reason=no stream")

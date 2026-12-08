@@ -1,0 +1,37 @@
+{
+  "manifest_version": 2,
+  "id": "dyf.news",
+  "name": "早报 | Daily News",
+  "version": "1.0.0",
+  "description": "每天定时抓 AI/计算机行业 RSS，让模型写总结和摘要，发到指定群。",
+  "author": {
+    "name": "Dr_DYF",
+    "url": "https://github.com/DrDYF/weqq"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/DrDYF/weqq"
+  },
+  "host_application": {
+    "min_version": "1.4.4",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "send.text",
+    "llm.generate",
+    "chat.get_stream_by_group_id",
+    "chat.open_session"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension"
+}

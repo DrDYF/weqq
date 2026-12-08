@@ -1,0 +1,29 @@
+# dyf.news 配置模板
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[news]
+# 发到哪个群
+group_id = "1105779714"
+# 每天几点发（HH:MM）
+send_time = "07:30"
+# 最多几条
+top_n = 5
+# 标题前缀
+title_prefix = "【琢才前沿看】"
+# RSS 源，按顺序抓，坏的自动跳过
+feeds = [
+    "https://www.ithome.com/rss/",
+    "https://www.qbitai.com/feed",
+    "https://www.geekpark.net/rss",
+    "https://www.oschina.net/news/rss",
+    "https://sspai.com/feed",
+]
+# 命中任意关键词的新闻才算候选（不分大小写）
+keywords = ["AI", "大模型", "模型", "芯片", "算力", "GPU", "LLM", "开源", "算法", "机器人", "具身", "智能体", "编程", "英伟达", "OpenAI", "DeepSeek"]
+# 已发过的链接记在这里，避免重复
+state_file = ""
+# 让模型写总结和摘要；关掉就直接用 RSS 原文
+use_llm = true

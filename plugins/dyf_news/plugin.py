@@ -1,0 +1,332 @@
+# -*- coding: utf-8 -*-
+"""dyf.news —— 每天早上的 AI/计算机行业新闻简报。
+
+流程：抓若干 RSS → 关键词筛 → 去掉最近发过的 → 交给模型写一句总结和每条摘要 →
+拼成简报发到指定群。抓不到/模型挂了就用 RSS 原文兜底，绝不空手。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import html
+import json
+import logging
+import re
+import urllib.request
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+from xml.etree import ElementTree
+
+from maibot_sdk import Command, Field, MaiBotPlugin, PluginConfigBase
+
+logger = logging.getLogger(__name__)
+
+PLUGIN_VERSION = "1.0.0"
+CONFIG_SCHEMA_VERSION = "1.0.0"
+
+DEFAULT_FEEDS = [
+    "https://www.ithome.com/rss/",
+    "https://www.qbitai.com/feed",
+    "https://www.geekpark.net/rss",
+    "https://www.oschina.net/news/rss",
+    "https://sspai.com/feed",
+]
+
+DEFAULT_KEYWORDS = [
+    "AI", "大模型", "模型", "芯片", "算力", "GPU", "LLM", "开源", "算法",
+    "机器人", "具身", "智能体", "编程", "代码", "训练", "推理", "英伟达",
+    "OpenAI", "DeepSeek", "谷歌", "微软", "字节", "阿里", "腾讯", "华为", "小米",
+]
+
+_TAG_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+
+
+def _clean(text: str, limit: int = 300) -> str:
+    text = html.unescape(_TAG_RE.sub(" ", text or ""))
+    return _WS_RE.sub(" ", text).strip()[:limit]
+
+
+def _http(url: str, timeout: int = 12) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; dyf-news/1.0)"})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=timeout) as response:
+        return response.read()
+
+
+def fetch_feed(url: str, limit: int = 30) -> list[dict[str, str]]:
+    try:
+        raw = _http(url)
+        # 不少 RSS 带未转义的 & 或控制字符，先洗一遍再解析
+        raw = re.sub(rb"&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)", b"&amp;", raw)
+        raw = re.sub(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]", b"", raw)
+        root = ElementTree.fromstring(raw)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[dyf.news] 抓取失败 %s：%s", url, exc)
+        return []
+    rows = []
+    for item in root.iter("item"):
+        title = _clean(item.findtext("title") or "", 120)
+        link = (item.findtext("link") or "").strip()
+        desc = _clean(item.findtext("description") or "", 400)
+        if title and link:
+            rows.append({"title": title, "link": link, "desc": desc})
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+class MetaSection(PluginConfigBase):
+    __ui_label__ = "插件信息"
+
+    config_version: str = Field(default=CONFIG_SCHEMA_VERSION, description="配置结构版本")
+    enabled: bool = Field(default=True, description="插件开关")
+
+
+class NewsSection(PluginConfigBase):
+    __ui_label__ = "早报"
+
+    group_id: str = Field(default="1105779714", description="发到哪个群（群号）")
+    send_time: str = Field(default="07:30", description="每天几点发，HH:MM")
+    top_n: int = Field(default=5, description="最多几条新闻")
+    title_prefix: str = Field(default="【琢才前沿看】", description="标题前缀")
+    feeds: list[str] = Field(default_factory=lambda: list(DEFAULT_FEEDS), description="RSS 源")
+    keywords: list[str] = Field(default_factory=lambda: list(DEFAULT_KEYWORDS), description="筛选关键词")
+    state_file: str = Field(default="", description="已发链接记录，留空用默认位置")
+    use_llm: bool = Field(default=True, description="是否让模型写总结和摘要")
+
+
+class Config(PluginConfigBase):
+    plugin: MetaSection = Field(default_factory=MetaSection)
+    news: NewsSection = Field(default_factory=NewsSection)
+
+
+class NewsPlugin(MaiBotPlugin):
+    config_model = Config
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._cfg: dict[str, Any] = {}
+        self._task: asyncio.Task[Any] | None = None
+
+    async def on_load(self) -> None:
+        logger.info("[dyf.news] 已加载 v%s", PLUGIN_VERSION)
+        self._task = asyncio.create_task(self._loop())
+
+    async def on_unload(self) -> None:
+        if self._task:
+            self._task.cancel()
+        logger.info("[dyf.news] 已卸载")
+
+    async def on_config_update(self, scope: str, config_data: dict[str, Any], version: str) -> None:
+        self._cfg = config_data or {}
+
+    # ------------------------------------------------------------------ 配置
+    def _section(self) -> dict[str, Any]:
+        if self._cfg:
+            return dict(self._cfg.get("news") or {})
+        try:
+            data = self.get_plugin_config_data()
+        except Exception:  # noqa: BLE001
+            return {}
+        if isinstance(data, dict) and data:
+            self._cfg = data
+            return dict(data.get("news") or {})
+        return {}
+
+    def _state_path(self) -> Path:
+        raw = str(self._section().get("state_file") or "").strip()
+        return Path(raw) if raw else Path(r"C:/Users/Dr_DYF/Desktop/UESTC/Agent/日程/news_seen.json")
+
+    def _seen(self) -> list[str]:
+        try:
+            data = json.loads(self._state_path().read_text(encoding="utf-8"))
+            return [str(x) for x in data] if isinstance(data, list) else []
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _save_seen(self, links: list[str]) -> None:
+        merged = list(dict.fromkeys(links + self._seen()))[:300]
+        try:
+            path = self._state_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] 写状态失败：%s", exc)
+
+    # ------------------------------------------------------------------ 抓取
+    def _collect(self) -> list[dict[str, str]]:
+        sec = self._section()
+        feeds = [str(x) for x in (sec.get("feeds") or DEFAULT_FEEDS)]
+        keywords = [str(x).lower() for x in (sec.get("keywords") or DEFAULT_KEYWORDS)]
+        seen = set(self._seen())
+        bucket: list[dict[str, str]] = []
+        for url in feeds:
+            for row in fetch_feed(url):
+                if row["link"] in seen:
+                    continue
+                text = (row["title"] + " " + row["desc"]).lower()
+                score = sum(1 for kw in keywords if kw and kw in text)
+                if score <= 0:
+                    continue
+                row["score"] = str(score)
+                row["source"] = url
+                bucket.append(row)
+        bucket.sort(key=lambda r: -int(r.get("score") or 0))
+        top_n = max(1, int(sec.get("top_n") or 5))
+        # 同一个源最多取 2 条，免得整篇都是同一家的稿子
+        picked: list[dict[str, str]] = []
+        per_source: dict[str, int] = {}
+        for row in bucket:
+            source = row.get("source") or ""
+            if per_source.get(source, 0) >= 2:
+                continue
+            picked.append(row)
+            per_source[source] = per_source.get(source, 0) + 1
+            if len(picked) >= top_n:
+                break
+        return picked
+
+    # ------------------------------------------------------------------ 摘要
+    def _llm_prompt(self, rows: list[dict[str, str]]) -> str:
+        lines = []
+        for i, row in enumerate(rows, 1):
+            lines.append(f"{i}. 标题：{row['title']}\n   摘要原文：{row['desc'][:200]}")
+        return (
+            "你是科技新闻编辑。下面是今天抓到的 AI/计算机行业新闻，请用中文输出 JSON（不要代码块、不要多余文字）：\n"
+            '{"summary": "一句话总览今天的主线，60字以内", '
+            '"items": [{"i": 1, "digest": "这条新闻的摘要，60字以内，只陈述事实"}]}\n\n'
+            + "\n".join(lines)
+        )
+
+    async def _summarize(self, rows: list[dict[str, str]]) -> tuple[str, list[str]]:
+        """返回 (总体总结, 每条摘要)。模型不可用时用原文兜底。"""
+        fallback_digests = [(r["desc"] or r["title"])[:90] for r in rows]
+        sec = self._section()
+        if not sec.get("use_llm", True):
+            return "", fallback_digests
+        try:
+            resp = await self.ctx.call_capability(
+                "llm.generate", prompt=self._llm_prompt(rows), temperature=0.3, max_tokens=1200
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] 模型概括失败：%s", exc)
+            return "", fallback_digests
+        text = ""
+        if isinstance(resp, dict):
+            text = str(resp.get("text") or resp.get("content") or resp.get("response") or "")
+        text = text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
+        try:
+            start = text.index("{")
+            end = text.rindex("}") + 1
+            data = json.loads(text[start:end])
+        except Exception:  # noqa: BLE001
+            logger.warning("[dyf.news] 模型输出不是 JSON，用原文兜底：%s", text[:120])
+            return "", fallback_digests
+        summary = str(data.get("summary") or "").strip()
+        digests = list(fallback_digests)
+        for item in data.get("items") or []:
+            try:
+                idx = int(item.get("i")) - 1
+            except Exception:  # noqa: BLE001
+                continue
+            if 0 <= idx < len(digests):
+                digests[idx] = str(item.get("digest") or digests[idx]).strip()
+        return summary, digests
+
+    # ------------------------------------------------------------------ 组稿
+    async def _build(self) -> str:
+        sec = self._section()
+        rows = self._collect()
+        if not rows:
+            return ""
+        summary, digests = await self._summarize(rows)
+        today = datetime.now()
+        lines = [f"{sec.get('title_prefix') or '【琢才前沿看】'}今日({today.month} 月 {today.day} 日) AI 行业新闻 🔆"]
+        if summary:
+            lines.append(f"✍️ 总结：{summary}")
+        lines.append("🧩 新闻列表")
+        for i, row in enumerate(rows, 1):
+            lines.append(f"{i}、{row['title']}{row['link']}")
+            lines.append(f"新闻摘要：{digests[i - 1]}")
+        self._save_seen([r["link"] for r in rows])
+        return "\n".join(lines)
+
+    # ------------------------------------------------------------------ 发送
+    async def _send(self, text: str) -> bool:
+        sec = self._section()
+        group_id = str(sec.get("group_id") or "").strip()
+        if not group_id:
+            logger.warning("[dyf.news] 没配群号")
+            return False
+        try:
+            found = await self.ctx.chat.get_stream_by_group_id(group_id, platform="qq")
+            stream_id = ""
+            if isinstance(found, dict):
+                stream_id = str(found.get("stream_id") or found.get("session_id") or "")
+            if not stream_id:
+                opened = await self.ctx.chat.open_session(platform="qq", chat_type="group", group_id=group_id)
+                stream_id = str((opened or {}).get("stream_id") or "")
+            if not stream_id:
+                logger.warning("[dyf.news] 找不到群 %s 的流", group_id)
+                return False
+            await self.ctx.send.text(text, stream_id)
+            logger.info("[dyf.news] 已发早报到 %s（%d 字）", group_id, len(text))
+            return True
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] 发送失败：%s", exc)
+            return False
+
+    async def publish(self) -> bool:
+        text = await self._build()
+        if not text:
+            logger.info("[dyf.news] 今天没抓到符合条件的新闻，跳过")
+            return False
+        return await self._send(text)
+
+    # ------------------------------------------------------------------ 定时
+    def _next_run(self) -> datetime:
+        raw = str(self._section().get("send_time") or "07:30")
+        try:
+            hour, minute = (int(x) for x in raw.split(":"))
+        except Exception:  # noqa: BLE001
+            hour, minute = 7, 30
+        now = datetime.now()
+        target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if target <= now:
+            target += timedelta(days=1)
+        return target
+
+    async def _loop(self) -> None:
+        while True:
+            try:
+                target = self._next_run()
+                wait = max(30.0, (target - datetime.now()).total_seconds())
+                logger.info("[dyf.news] 下次早报：%s", target.strftime("%m-%d %H:%M"))
+                await asyncio.sleep(wait)
+                await self.publish()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[dyf.news] 定时循环出错：%s", exc)
+                await asyncio.sleep(300)
+
+    @Command(
+        "news",
+        description="现在发一条 AI 早报（测试用）",
+        pattern=r"^/news\s*$",
+    )
+    async def cmd_news(self, **kwargs: Any) -> tuple[bool, str | None, int]:
+        ok = await self.publish()
+        msg = "早报已发" if ok else "没抓到新闻或发送失败，看日志"
+        stream_id = str(kwargs.get("stream_id") or "")
+        if not ok and stream_id:
+            await self.ctx.send.text(msg, stream_id)
+        return ok, msg, 1
+
+
+def create_plugin() -> MaiBotPlugin:
+    return NewsPlugin()
