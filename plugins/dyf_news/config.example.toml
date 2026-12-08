@@ -12,7 +12,7 @@ send_time = "07:30"
 # 最多几条
 top_n = 5
 # 标题前缀
-title_prefix = "【琢才前沿看】"
+title_prefix = "【AI前沿】"
 # RSS 源，按顺序抓，坏的自动跳过
 feeds = [
     "https://www.ithome.com/rss/",

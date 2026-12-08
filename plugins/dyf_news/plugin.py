@@ -12,6 +12,7 @@ import html
 import json
 import logging
 import re
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -77,6 +78,35 @@ def fetch_feed(url: str, limit: int = 30) -> list[dict[str, str]]:
     return rows
 
 
+def fetch_github_trending(limit: int = 5) -> list[dict[str, Any]]:
+    """近 7 天新建、star 最多的仓库——「最近冒头」最直接的指标。"""
+    since = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
+    query = urllib.parse.quote(f"created:>{since} stars:>30")
+    url = f"https://api.github.com/search/repositories?q={query}&sort=stars&order=desc&per_page={limit}"
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "dyf-news/1.0", "Accept": "application/vnd.github+json"}
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=15) as response:
+            data = json.loads(response.read().decode("utf-8", "replace"))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[dyf.news] GitHub 接口失败：%s", exc)
+        return []
+    rows = []
+    for item in data.get("items") or []:
+        rows.append(
+            {
+                "full_name": str(item.get("full_name") or ""),
+                "url": str(item.get("html_url") or ""),
+                "desc": _clean(str(item.get("description") or ""), 90),
+                "stars": int(item.get("stargazers_count") or 0),
+                "lang": str(item.get("language") or ""),
+            }
+        )
+    return rows
+
+
 class MetaSection(PluginConfigBase):
     __ui_label__ = "插件信息"
 
@@ -90,7 +120,7 @@ class NewsSection(PluginConfigBase):
     group_id: str = Field(default="1105779714", description="发到哪个群（群号）")
     send_time: str = Field(default="07:30", description="每天几点发，HH:MM")
     top_n: int = Field(default=5, description="最多几条新闻")
-    title_prefix: str = Field(default="【琢才前沿看】", description="标题前缀")
+    title_prefix: str = Field(default="【AI前沿】", description="标题前缀")
     feeds: list[str] = Field(default_factory=lambda: list(DEFAULT_FEEDS), description="RSS 源")
     keywords: list[str] = Field(default_factory=lambda: list(DEFAULT_KEYWORDS), description="筛选关键词")
     state_file: str = Field(default="", description="已发链接记录，留空用默认位置")
@@ -245,7 +275,7 @@ class NewsPlugin(MaiBotPlugin):
             return ""
         summary, digests = await self._summarize(rows)
         today = datetime.now()
-        lines = [f"{sec.get('title_prefix') or '【琢才前沿看】'}今日({today.month} 月 {today.day} 日) AI 行业新闻 🔆"]
+        lines = [f"{sec.get('title_prefix') or '【AI前沿】'}今日({today.month} 月 {today.day} 日) AI 行业新闻 🔆"]
         if summary:
             lines.append(f"✍️ 总结：{summary}")
         lines.append("🧩 新闻列表")
@@ -280,11 +310,20 @@ class NewsPlugin(MaiBotPlugin):
             logger.warning("[dyf.news] 发送失败：%s", exc)
             return False
 
-    async def publish(self) -> bool:
+    async def publish(self, stream_id: str = "") -> bool:
         text = await self._build()
         if not text:
             logger.info("[dyf.news] 今天没抓到符合条件的新闻，跳过")
             return False
+        if stream_id:
+            # 谁发 /news 就发给谁：私聊回私聊，群里回那个群
+            try:
+                await self.ctx.send.text(text, stream_id)
+                logger.info("[dyf.news] 已把早报发给 %s（%d 字）", stream_id, len(text))
+                return True
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[dyf.news] 发送到 %s 失败：%s", stream_id, exc)
+                return False
         return await self._send(text)
 
     # ------------------------------------------------------------------ 定时
@@ -314,18 +353,52 @@ class NewsPlugin(MaiBotPlugin):
                 logger.warning("[dyf.news] 定时循环出错：%s", exc)
                 await asyncio.sleep(300)
 
+    async def _gh_text(self) -> str:
+        rows = await asyncio.to_thread(fetch_github_trending, 5)
+        hg = await asyncio.to_thread(fetch_feed, "https://hellogithub.com/rss", 3)
+
+        lines = [f"🔥 GitHub 近期热门（{datetime.now():%m-%d}）", ""]
+        if rows:
+            for i, row in enumerate(rows, 1):
+                head = f"{i}、{row['full_name']}  ⭐{row['stars']}"
+                if row["lang"]:
+                    head += f" · {row['lang']}"
+                lines.append(head)
+                if row["desc"]:
+                    lines.append(f"   {row['desc']}")
+                lines.append(f"   {row['url']}")
+        else:
+            lines.append("（GitHub 接口没返回数据，稍后再试）")
+        if hg:
+            lines.append("")
+            lines.append("📚 HelloGitHub 最新：")
+            for item in hg[:2]:
+                lines.append(f"• {item['title']}  {item['link']}")
+        return "\n".join(lines)
+
+    @Command(
+        "gh",
+        description="GitHub 近期热门项目",
+        pattern=r"^/gh\s*$",
+    )
+    async def cmd_gh(self, **kwargs: Any) -> tuple[bool, str | None, int]:
+        stream_id = str(kwargs.get("stream_id") or "")
+        text = await self._gh_text()
+        if stream_id:
+            await self.ctx.send.text(text, stream_id)
+        return True, text, 1
+
     @Command(
         "news",
         description="现在发一条 AI 早报（测试用）",
         pattern=r"^/news\s*$",
     )
     async def cmd_news(self, **kwargs: Any) -> tuple[bool, str | None, int]:
-        ok = await self.publish()
-        msg = "早报已发" if ok else "没抓到新闻或发送失败，看日志"
         stream_id = str(kwargs.get("stream_id") or "")
+        ok = await self.publish(stream_id)
         if not ok and stream_id:
-            await self.ctx.send.text(msg, stream_id)
-        return ok, msg, 1
+            await self.ctx.send.text("没抓到新闻或发送失败，看日志", stream_id)
+        return ok, "早报已发", 1
 
 
 def create_plugin() -> MaiBotPlugin:
