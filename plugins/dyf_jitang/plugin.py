@@ -174,7 +174,8 @@ class JitangPlugin(MaiBotPlugin):
             ToolParameterInfo(
                 name="source",
                 param_type=ToolParamType.STRING,
-                description="想强制指定来源：dujitang=毒鸡汤，yiyan=一言；留空按当前聊天自动选",
+                description="一般不要填。只有用户明确要求换来源时才填：dujitang=毒鸡汤，yiyan=一言；留空按当前聊天自动选（群=yiyan，私聊/说说=dujitang）",
+                required=False,
             ),
         ],
         timeout_ms=20000,
