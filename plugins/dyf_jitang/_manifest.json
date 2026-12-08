@@ -22,7 +22,6 @@
   },
   "dependencies": [],
   "capabilities": [
-    "maisaka.context.append",
     "send.text"
   ],
   "i18n": {

@@ -164,38 +164,16 @@ class JitangPlugin(MaiBotPlugin):
 
     # ------------------------------------------------------------------ 斜杠指令
     async def _serve(self, source: str, kwargs: dict[str, Any]) -> tuple[bool, str | None, int]:
-        """取一句，然后交给模型说（不拦截消息，靠上下文注入）。
-
-        注入失败就直接发原文——宁可生硬，也别让用户发了命令没反应。
-        """
+        """取一句直接发出去，不经过模型——命令就是命令，别让模型再加工。"""
         stream_id = str(kwargs.get("stream_id") or "")
         text = self._take(source)
         self._save_recent(text)
         label = "毒鸡汤" if source == "dujitang" else "心灵鸡汤"
+        msg = f"[{label}] {text}"
         logger.info("[dyf.jitang] 指令取到%s：%s", label, text[:40])
-
-        note = (
-            f"（系统提示：用户刚发了 /{'djt' if source == 'dujitang' else 'jt'}，取到{label}一句："
-            f"「{text}」。请把它自然地讲给用户，可以加一两句你自己的话，但别改这句的原意和出处。）"
-        )
-        injected = False
         if stream_id:
-            try:
-                resp = await self.ctx.maisaka.context.append(
-                    stream_id=stream_id,
-                    segments=[{"type": "text", "content": note}],
-                    visible_text=note,
-                    source_kind="plugin:dyf_jitang",
-                )
-                injected = not (isinstance(resp, dict) and resp.get("success") is False)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("[dyf.jitang] 上下文注入失败：%s", exc)
-
-        if not injected:
-            if stream_id:
-                await self.ctx.send.text(f"[{label}] {text}", stream_id)
-            return False, f"[{label}] {text}", 1
-        return True, None, 0
+            await self.ctx.send.text(msg, stream_id)
+        return True, msg, 1
 
     @Command(
         "jt",
