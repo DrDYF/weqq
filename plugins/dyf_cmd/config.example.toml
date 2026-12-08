@@ -1,0 +1,20 @@
+# dyf.cmd 配置模板：复制成 config.toml 再改。
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[help]
+# 列表标题
+title = "可用指令"
+# 单条消息最多多少字，超了截断
+max_chars = 1800
+# 每条后面标不标"来自哪个插件"
+show_plugin = true
+# 不想列出来的插件目录名（例如内部调试插件）
+# 补充说明：第三方插件没写 description 时显示这个
+# 形如 "插件目录/命令=说明"
+labels = []
+exclude_plugins = []
+# 谁能用 /help；留空=所有人
+allow_users = []

@@ -8,6 +8,7 @@
 | `dyf_jitang` | `jitang` 工具：群聊取一言、私聊/说说取毒鸡汤，带去重 | 无（两个公开 HTTP API） |
 | `dyf_cross_chat` | 跨群代发（`cross_chat_send` 工具 + `@群号 内容` 私聊语法） | OneBot |
 | `dyf_forward` | 转发与抑制 | OneBot |
+| `dyf_cmd` | 指令中枢：`/help` 列目录、`/groups` 看群名、加载时查指令重名 | — |
 | `dyf_media` | 语音回复（`send_service.before_send` 把出站文字换成语音）+ 文生图 + 以图生图 | GPT-SoVITS(9880)、ComfyUI(8188)、SiliconFlow |
 | `dyf_memory` | 长期记忆读写 | 本地 jsonl |
 | `dyf_shared.py` | 公共库：解包、分段、权限、投递、日志脱敏 | — |

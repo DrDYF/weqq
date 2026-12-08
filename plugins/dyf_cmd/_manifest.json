@@ -1,0 +1,35 @@
+{
+  "manifest_version": 2,
+  "id": "dyf.cmd",
+  "name": "指令 | Commands",
+  "version": "1.0.0",
+  "description": "斜杠指令中枢：/help 列出所有插件的指令，加载时检查指令重名。",
+  "author": {
+    "name": "Dr_DYF",
+    "url": "https://github.com/DrDYF/weqq"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/DrDYF/weqq"
+  },
+  "host_application": {
+    "min_version": "1.4.4",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "send.text",
+    "chat.get_group_streams"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension"
+}
