@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -51,12 +52,12 @@ def fetch_dujitang() -> str:
         return ""
 
 
-def fetch_yiyan() -> str:
+def fetch_yiyan(include_source: bool = True) -> str:
     try:
         payload = _http_json(YIYAN_API)
         text = str(payload.get("hitokoto") or "").strip()
         source = str(payload.get("from") or "").strip()
-        if text and source:
+        if text and source and include_source:
             return f"{text}\n—— {source}"
         return text
     except Exception as exc:  # noqa: BLE001
@@ -149,8 +150,8 @@ class JitangPlugin(MaiBotPlugin):
         default = str(cfg.get("group_source" if in_group else "private_source") or "").strip().lower()
         return default if default in ("dujitang", "yiyan") else ("yiyan" if in_group else "dujitang")
 
-    def _take(self, source: str) -> str:
-        fetcher = fetch_yiyan if source == "yiyan" else fetch_dujitang
+    def _take(self, source: str, include_source: bool = True) -> str:
+        fetcher = (lambda: fetch_yiyan(include_source)) if source == "yiyan" else fetch_dujitang
         retry = max(1, int(self._section().get("max_retry") or 3))
         recent = self._load_recent()
         candidate = ""
@@ -163,35 +164,25 @@ class JitangPlugin(MaiBotPlugin):
         return FALLBACK[source]
 
     # ------------------------------------------------------------------ 斜杠指令
-    async def _serve(self, source: str, kwargs: dict[str, Any]) -> tuple[bool, str | None, int]:
-        """取一句直接发出去，不经过模型——命令就是命令，别让模型再加工。"""
+    async def _serve(self, kwargs: dict[str, Any]) -> tuple[bool, str | None, int]:
+        """随机取一言或毒鸡汤，直接发正文：不带标签、不带出处，也不经过模型。"""
         stream_id = str(kwargs.get("stream_id") or "")
-        text = self._take(source)
+        source = "yiyan" if random.random() < 0.5 else "dujitang"
+        text = self._take(source, include_source=False)
         self._save_recent(text)
-        label = "毒鸡汤" if source == "dujitang" else "心灵鸡汤"
-        msg = f"[{label}] {text}"
-        logger.info("[dyf.jitang] 指令取到%s：%s", label, text[:40])
+        logger.info("[dyf.jitang] 指令取到%s：%s", source, text[:40])
         if stream_id:
-            await self.ctx.send.text(msg, stream_id)
-        return True, msg, 1
+            await self.ctx.send.text(text, stream_id)
+        return True, text, 1
 
     @Command(
         "jt",
-        description="心灵鸡汤",
+        description="鸡汤",
         pattern=r"^/jt\s*$",
-        aliases=["鸡汤"],
+        aliases=["djt", "鸡汤", "毒鸡汤"],
     )
     async def cmd_jt(self, **kwargs: Any) -> tuple[bool, str | None, int]:
-        return await self._serve("yiyan", kwargs)
-
-    @Command(
-        "djt",
-        description="鸡汤来啰",
-        pattern=r"^/djt\s*$",
-        aliases=["毒鸡汤"],
-    )
-    async def cmd_djt(self, **kwargs: Any) -> tuple[bool, str | None, int]:
-        return await self._serve("dujitang", kwargs)
+        return await self._serve(kwargs)
 
     @Tool(
         "jitang",
