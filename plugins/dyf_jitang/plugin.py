@@ -199,7 +199,7 @@ class JitangPlugin(MaiBotPlugin):
 
     @Command(
         "jt",
-        description="心灵鸡汤：取一句一言，交给模型说出来",
+        description="心灵鸡汤",
         pattern=r"^/jt\s*$",
         aliases=["鸡汤"],
     )
@@ -208,7 +208,7 @@ class JitangPlugin(MaiBotPlugin):
 
     @Command(
         "djt",
-        description="毒鸡汤：取一句毒鸡汤，交给模型说出来",
+        description="鸡汤来啰",
         pattern=r"^/djt\s*$",
         aliases=["毒鸡汤"],
     )

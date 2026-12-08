@@ -34,7 +34,7 @@ BUILTIN_LABELS = {
 
 # pattern 写成模块常量的（如 pattern=COMMAND_PATTERN），源码里抓不到触发词，这里补
 BUILTIN_TRIGGERS = {
-    "github_FleetingEternity-qyt_qq-like/qq_like": "/赞我 /赞 /点赞 /zan",
+    "github_FleetingEternity-qyt_qq-like/qq_like": "/赞我   /zan",
 }
 _SKIP_DIRS = {"__pycache__", "_retired", "plugins_disabled", ".update_backups", "data"}
 
@@ -128,7 +128,7 @@ class MetaSection(PluginConfigBase):
 class HelpSection(PluginConfigBase):
     __ui_label__ = "指令目录"
 
-    title: str = Field(default="可用指令", description="列表标题")
+    title: str = Field(default="📜可用指令</>", description="列表标题")
     max_chars: int = Field(default=1800, description="单条消息最多多少字")
     show_plugin: bool = Field(default=True, description="每条后面标注来自哪个插件")
     labels: list[str] = Field(
@@ -217,8 +217,8 @@ class CmdPlugin(MaiBotPlugin):
         rows.sort(key=lambda r: (r["plugin"], r["name"]))
 
         lines = [str(sec.get("title") or "可用指令"), ""]
-        lines.append("/help  列出这份目录（本插件）")
-        lines.append("/pm cmd  内置管理命令：按插件列出全部指令，可出图")
+        lines.append("/help  列出指令")
+        lines.append("/pm cmd  内置管理命令：按插件列出全部指令")
         if rows:
             lines.append("")
             for row in rows:
@@ -271,7 +271,7 @@ class CmdPlugin(MaiBotPlugin):
 
     @Command(
         "help",
-        description="列出所有可用的斜杠指令",
+        description="列出指令",
         pattern=r"^/help\s*$",
         aliases=["指令", "cmd"],
     )
