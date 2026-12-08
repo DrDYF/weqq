@@ -6,7 +6,6 @@
 |---|---|---|
 | `daily_quote.py` | 拉一条毒鸡汤，接口挂了用本地文案兜底（已被 `dyf_jitang` 取代，留作独立脚本） | `python daily_quote.py` / `--json` |
 | `check_regress.py` | 扫当天 MaiBot 日志，核对回归清单里那几条台词跑过没有 | `python tools/check_regress.py` |
-| `soak.ps1` | 24 小时挂机观察：端口、内存、错误数、会话数，写 CSV | `powershell -File tools/soak.ps1 -Minutes 1440` |
 
 约定：
 
