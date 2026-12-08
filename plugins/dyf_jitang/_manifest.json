@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "id": "dyf.daily",
-  "name": "每日一贴 | Daily Poster",
+  "id": "dyf.jitang",
+  "name": "鸡汤 | Jitang",
   "version": "1.0.0",
-  "description": "每天固定时间往指定群/私聊发一条内容（默认是每日一言，来自 v2.xxapi.cn）。插件内 asyncio 循环，不依赖计划任务，重启后按当天是否已发决定补不补。",
+  "description": "给 Planner 一个 jitang 工具：按场景取一句鸡汤。群聊默认一言（hitokoto），私聊/说说默认毒鸡汤（v2.xxapi.cn）。只负责取句子，发送交给 cross_chat_send / send_feed。",
   "author": {
     "name": "Dr_DYF",
     "url": "https://github.com/Dr-YDF/maibot-voice-reply"
@@ -21,12 +21,7 @@
     "max_version": "2.99.99"
   },
   "dependencies": [],
-  "capabilities": [
-    "send.text",
-    "send.hybrid",
-    "chat.get_stream_by_group_id",
-    "chat.open_session"
-  ],
+  "capabilities": [],
   "i18n": {
     "default_locale": "zh-CN",
     "supported_locales": [

@@ -1,0 +1,15 @@
+# 鸡汤工具：给 Planner 一个 jitang，按场景取一句话
+#
+# 群聊默认「一言」(hitokoto)，私聊/说说默认「毒鸡汤」(v2.xxapi.cn)。
+# 只负责取句子；发到哪里由 cross_chat_send / send_feed 决定。
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[jitang]
+group_source = "yiyan"        # 群聊里默认用哪个：yiyan | dujitang
+private_source = "dujitang"   # 私聊/说说默认用哪个
+dedup_size = 20               # 记住最近多少条，避免短时间重复
+max_retry = 3                 # 取到重复句子时最多重试几次
+state_file = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/日程/jitang_recent.json"

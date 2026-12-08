@@ -5,7 +5,7 @@
 | 插件 | 作用 | 依赖 |
 |---|---|---|
 | `dyf_agent_bridge` | 本机执行桥（pwsh / 发文件 / 派任务给 dsh） | 本机 shell、dsh |
-| `dyf_daily` | 每天固定时间发一条内容（默认每日一言） | 无（插件内 asyncio 循环） |
+| `dyf_jitang` | `jitang` 工具：群聊取一言、私聊/说说取毒鸡汤，带去重 | 无（两个公开 HTTP API） |
 | `dyf_cross_chat` | 跨群代发（`cross_chat_send` 工具 + `@群号 内容` 私聊语法） | OneBot |
 | `dyf_forward` | 转发与抑制 | OneBot |
 | `dyf_memory` | 长期记忆读写 | 本地 jsonl |
