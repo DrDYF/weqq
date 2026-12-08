@@ -31,10 +31,36 @@ BUILTIN_LABELS = {
     "internetsb_maizone/readfeed": "读某人的空间动态（/readfeed 昵称）",
     "github_FleetingEternity-qyt_qq-like/qq_like": "给 QQ 名片点赞",
 }
+
+# pattern 写成模块常量的（如 pattern=COMMAND_PATTERN），源码里抓不到触发词，这里补
+BUILTIN_TRIGGERS = {
+    "github_FleetingEternity-qyt_qq-like/qq_like": "/赞 /点赞 /zan",
+}
 _SKIP_DIRS = {"__pycache__", "_retired", "plugins_disabled", ".update_backups", "data"}
 
 
-def _parse_commands(path: Path) -> list[tuple[str, str]]:
+def _triggers(args: str) -> str:
+    """从 pattern 里抠出真正的触发词，比组件名有用。
+
+    Command("qq_like", pattern=r"/(?:点赞|赞|zan)")  →  "/点赞 /赞 /zan"
+    """
+    match = re.search(r'pattern\s*=\s*r?["\'](.*?)["\']', args)
+    if not match:
+        return ""
+    pattern = match.group(1)
+    body = re.search(r"\^\(\?:([^)]+)\)", pattern)
+    if body:
+        parts = [part.strip() for part in body.group(1).split("|") if part.strip()]
+        parts = [part for part in parts if re.fullmatch(r"[\w\u4e00-\u9fa5-]+", part)]
+        if parts:
+            return " ".join(f"/{part}" for part in parts)
+    literal = re.match(r"\^/[\w\u4e00-\u9fa5-]+", pattern)
+    if literal:
+        return literal.group(0)[1:]
+    return ""
+
+
+def _parse_commands(path: Path) -> list[tuple[str, str, str]]:
     """从插件源码里抠出 @Command 的名字和说明。
 
     只做展示用，解析失败就当没有——不能影响插件本身能不能加载。
@@ -44,8 +70,15 @@ def _parse_commands(path: Path) -> list[tuple[str, str]]:
     except Exception:  # noqa: BLE001
         return []
 
-    found: list[tuple[str, str]] = []
+    spans = [(m.start(), m.end()) for m in re.finditer(r'"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'', text)]
+
+    def in_doc(pos: int) -> bool:
+        return any(begin < pos < end for begin, end in spans)
+
+    found: list[tuple[str, str, str]] = []
     for match in re.finditer(r"@Command\(", text):
+        if in_doc(match.start()):
+            continue
         start = match.end()
         depth = 1
         i = start
@@ -65,7 +98,7 @@ def _parse_commands(path: Path) -> list[tuple[str, str]]:
             doc = re.search(r'def\s+\w+\([^)]*\)[^:]*:\s*"""(.*?)"""', text[i:], re.S)
             if doc:
                 text_desc = doc.group(1).strip().splitlines()[0].strip()
-        found.append((name.group(1), text_desc))
+        found.append((name.group(1), text_desc, _triggers(args)))
     return found
 
 
@@ -80,8 +113,8 @@ def scan_plugin_commands() -> list[dict[str, Any]]:
         source = child / "plugin.py"
         if not source.is_file():
             continue
-        for name, desc in _parse_commands(source):
-            rows.append({"plugin": child.name, "name": name, "desc": desc})
+        for name, desc, trig in _parse_commands(source):
+            rows.append({"plugin": child.name, "name": name, "desc": desc, "triggers": trig})
     return rows
 
 
@@ -177,7 +210,10 @@ class CmdPlugin(MaiBotPlugin):
 
         rows = [r for r in scan_plugin_commands() if r["plugin"] not in exclude and r["plugin"] != "dyf_cmd"]
         for row in rows:
-            row["desc"] = row["desc"] or labels.get(f"{row['plugin']}/{row['name']}", "")
+            key = f"{row['plugin']}/{row['name']}"
+            # 说明以配置/内置表为准：第三方插件常把说明写成同一句，抓出来反而是错的
+            row["desc"] = labels.get(key) or row["desc"]
+            row["triggers"] = row["triggers"] or BUILTIN_TRIGGERS.get(key, "")
         rows.sort(key=lambda r: (r["plugin"], r["name"]))
 
         lines = [str(sec.get("title") or "可用指令"), ""]
@@ -188,7 +224,8 @@ class CmdPlugin(MaiBotPlugin):
             for row in rows:
                 desc = row["desc"] or "（没有写说明）"
                 suffix = f"  —— {row['plugin']}" if sec.get("show_plugin", True) else ""
-                lines.append(f"/{row['name']}  {desc}{suffix}")
+                head = row.get("triggers") or f"/{row['name']}"
+                lines.append(f"{head}  {desc}{suffix}")
         else:
             lines.append("")
             lines.append("（没扫到其它插件的指令）")
