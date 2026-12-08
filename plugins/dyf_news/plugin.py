@@ -378,7 +378,7 @@ class NewsPlugin(MaiBotPlugin):
 
     @Command(
         "gh",
-        description="GitHub 近期热门项目",
+        description="GitHub 近期热门项目⌨️",
         pattern=r"^/gh\s*$",
     )
     async def cmd_gh(self, **kwargs: Any) -> tuple[bool, str | None, int]:
@@ -390,7 +390,7 @@ class NewsPlugin(MaiBotPlugin):
 
     @Command(
         "news",
-        description="现在发一条 AI 早报（测试用）",
+        description="发一条 AI 早报📰",
         pattern=r"^/news\s*$",
     )
     async def cmd_news(self, **kwargs: Any) -> tuple[bool, str | None, int]:

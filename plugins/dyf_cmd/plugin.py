@@ -27,9 +27,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 
 # 第三方插件的 @Command 没写 description 时的兜底说明：插件目录/命令 = 说明
 BUILTIN_LABELS = {
-    "internetsb_maizone/sendfeed": "发一条说说（/sendfeed 主题）",
-    "internetsb_maizone/readfeed": "读某人的空间动态（/readfeed 昵称）",
-    "github_FleetingEternity-qyt_qq-like/qq_like": "给 QQ 名片点赞",
+    "internetsb_maizone/sendfeed": "发一条说说",
+    "internetsb_maizone/readfeed": "读（某人的）空间动态",
+    "github_FleetingEternity-qyt_qq-like/qq_like": "给 QQ 名片点赞👍🏻",
 }
 
 # pattern 写成模块常量的（如 pattern=COMMAND_PATTERN），源码里抓不到触发词，这里补
@@ -128,9 +128,13 @@ class MetaSection(PluginConfigBase):
 class HelpSection(PluginConfigBase):
     __ui_label__ = "指令目录"
 
-    title: str = Field(default="📜可用指令</>", description="列表标题")
+    title: str = Field(default="🖥可用指令</>", description="列表标题")
     max_chars: int = Field(default=1800, description="单条消息最多多少字")
     show_plugin: bool = Field(default=True, description="每条后面标注来自哪个插件")
+    hidden: list[str] = Field(
+        default_factory=list,
+        description="不在列表里显示的指令名，逗号分隔也行",
+    )
     labels: list[str] = Field(
         default_factory=list,
         description="补充说明，形如 internetsb_maizone/sendfeed=发说说；第三方插件没写说明时用",
@@ -208,7 +212,11 @@ class CmdPlugin(MaiBotPlugin):
                 key, value = raw.split("=", 1)
                 labels[key.strip()] = value.strip()
 
-        rows = [r for r in scan_plugin_commands() if r["plugin"] not in exclude and r["plugin"] != "dyf_cmd"]
+        hidden = {str(x).strip() for x in (sec.get("hidden") or []) if str(x).strip()}
+        rows = [
+            r for r in scan_plugin_commands()
+            if r["plugin"] not in exclude and r["plugin"] != "dyf_cmd" and r["name"] not in hidden
+        ]
         for row in rows:
             key = f"{row['plugin']}/{row['name']}"
             # 说明以配置/内置表为准：第三方插件常把说明写成同一句，抓出来反而是错的
@@ -218,7 +226,7 @@ class CmdPlugin(MaiBotPlugin):
 
         lines = [str(sec.get("title") or "可用指令"), ""]
         lines.append("/help  列出指令")
-        lines.append("/pm cmd  内置管理命令：按插件列出全部指令")
+        lines.append("/pm cmd  插件命令清单")
         if rows:
             lines.append("")
             for row in rows:
