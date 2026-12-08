@@ -44,16 +44,25 @@ MEDIA_DIR = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\cross_chat_media")
 _PREFIX_TOKEN_RE = re.compile(r"^(?:<qqbot-at-user[^>]*/>|@(?![0-9今明后大])\S+\s*|\+\d+\s*)")
 
 
-def _strip_prefix(text: str) -> str:
+def _strip_prefix(text: str, keep: frozenset[str] = frozenset()) -> str:
+    """剥掉开头的 @机器人 / 昵称；但 keep 里的名字（群别名）要留着，否则 @四人帮 会被当成提到人。"""
     prev = None
     while prev != text:
         prev = text
-        text = _PREFIX_TOKEN_RE.sub("", text, count=1).strip()
+        match = _PREFIX_TOKEN_RE.match(text)
+        if not match:
+            break
+        token = match.group(0).strip().lstrip("@").strip()
+        if token in keep:
+            break
+        text = text[match.end():].strip()
     return text
 
 
 # 指令解析：@群号 [时间] 内容
-_HEAD_RE = re.compile(r"^(?:@|发到|发群|发)\s*(\d{5,12})\s*(.*)$", re.IGNORECASE | re.DOTALL)
+# 目标可以是群号、群名或 [aliases] 里的别名；数字优先
+_HEAD_RE = re.compile(r"^(?:@|发到|发群|发)\s*([0-9]{5,12}|[^\s@]{1,16})\s+(.*)$", re.IGNORECASE | re.DOTALL)
+_TIME_WORDS = {"今", "明", "后", "大后", "今天", "明天", "后天", "大后天"}
 _REL_RE = re.compile(r"^\+\s*(\d+)\s*(秒|s|分|m|时|h)?\s*(.*)$", re.IGNORECASE | re.DOTALL)
 _ABS_FULL_RE = re.compile(r"^@\s*(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})\s*(.*)$", re.DOTALL)
 _ABS_MD_RE = re.compile(r"^@\s*(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})\s*(.*)$", re.DOTALL)
@@ -67,6 +76,8 @@ def _parse_command(text: str) -> dict[str, Any] | None:
     if not head:
         return None
     group_id = head.group(1)
+    if group_id in _TIME_WORDS:   # "@明天 08:30" 这种是时间，不是群
+        return None
     rest = (head.group(2) or "").strip()
     now = datetime.now()
 
@@ -225,6 +236,15 @@ class AllowSection(PluginConfigBase):
     )
 
 
+class AliasSection(PluginConfigBase):
+    __ui_label__ = "群别名"
+
+    names: list[str] = Field(
+        default_factory=list,
+        description="群别名，形如 四人帮=1105779714；之后发 @四人帮 内容 即可",
+    )
+
+
 class BehaviorSection(PluginConfigBase):
     __ui_label__ = "行为"
 
@@ -236,6 +256,7 @@ class BehaviorSection(PluginConfigBase):
 class Config(PluginConfigBase):
     plugin: MetaSection = Field(default_factory=MetaSection)
     allow: AllowSection = Field(default_factory=AllowSection)
+    aliases: AliasSection = Field(default_factory=AliasSection)
     behavior: BehaviorSection = Field(default_factory=BehaviorSection)
 
 
@@ -297,7 +318,7 @@ class CrossChatPlugin(MaiBotPlugin):
             text = S.plain_text(raw).strip()
             if not text:
                 return None
-            text = _strip_prefix(text)
+            text = _strip_prefix(text, frozenset(self._alias_map().keys()))
 
             parsed = _parse_command(text)
             if not parsed:
@@ -308,7 +329,10 @@ class CrossChatPlugin(MaiBotPlugin):
                 if not S.is_allowed(platform, user_id, allow):
                     return None
 
-            group_id = parsed["group_id"]
+            group_id, target_err = await self._resolve_target(platform, parsed["group_id"])
+            if target_err:
+                await self._ack(source_stream, target_err)
+                return {"action": "abort", "custom_result": {"reason": "dyf.cross_chat 目标无法解析"}}
             content = parsed["content"]
             images = _extract_images(raw)
             delay = parsed["delay"]
@@ -502,6 +526,55 @@ class CrossChatPlugin(MaiBotPlugin):
         except Exception as exc:  # noqa: BLE001
             _log(f"open_session failed: {exc}")
             return ""
+
+    # ------------------------------------------------------------------ 目标解析
+    def _alias_map(self) -> dict[str, str]:
+        """config 里 [aliases].names = ["四人帮=1105779714", ...]"""
+        rows = (self._cfg.get("aliases") or {}).get("names") or []
+        mapping: dict[str, str] = {}
+        for item in rows:
+            text = str(item or "").strip()
+            if not text or "=" not in text:
+                continue
+            name, gid = text.split("=", 1)
+            name, gid = name.strip(), gid.strip()
+            if name and gid.isdigit():
+                mapping[name] = gid
+        return mapping
+
+    async def _resolve_target(self, platform: str, token: str) -> tuple[str, str]:
+        """把 @后面那串 变成真群号：数字直接用，别名查配置，其余按群名匹配。"""
+        token = str(token or "").strip()
+        if token.isdigit() and 5 <= len(token) <= 12:
+            return token, ""
+
+        aliases = self._alias_map()
+        if token in aliases:
+            return aliases[token], ""
+
+        try:
+            result = await self.ctx.call_capability("chat.get_group_streams", platform=platform)
+        except Exception as exc:  # noqa: BLE001
+            return "", f"查群列表失败：{exc}"
+        streams = (result or {}).get("streams") or []
+
+        def norm(value: Any) -> str:
+            return str(value or "").strip().lower()
+
+        exact = [s for s in streams if norm(s.get("group_name")) == norm(token)]
+        partial = [s for s in streams if norm(token) and norm(token) in norm(s.get("group_name"))]
+        picked = exact or partial
+        if len(picked) == 1:
+            gid = str(picked[0].get("group_id") or "").strip()
+            if gid:
+                return gid, ""
+        if not picked:
+            known = "、".join(
+                f"{s.get('group_name')}({s.get('group_id')})" for s in streams[:8] if s.get("group_name")
+            ) or "（还没见过任何群）"
+            return "", f"没找到群「{token}」。已知群：{known}"
+        names = "、".join(f"{s.get('group_name')}({s.get('group_id')})" for s in picked[:5])
+        return "", f"「{token}」匹配到多个群，写全名或在 [aliases] 里加别名：{names}"
 
     async def _deliver(self, platform: str, group_id: str, content: str, source: str, images: list[str] | None = None) -> tuple[bool, str]:
         stream_id = await self._resolve_stream(platform, group_id)

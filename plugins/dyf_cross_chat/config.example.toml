@@ -23,6 +23,13 @@ allow_users = [
     "qq:YOUR_OFFICIAL_OPENID",
 ]
 
+[aliases]
+# 群别名，写 "短名=群号"；之后私聊发「@四人帮 内容」就不用手打群号
+# 群名也可以直接用在「发到 群名 内容」里；先用 /groups 看机器人认识的群
+names = [
+    "四人帮=1000000001",
+]
+
 [behavior]
 # 成功后是否在私聊回一条确认
 ack = true
