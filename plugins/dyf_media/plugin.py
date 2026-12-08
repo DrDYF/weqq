@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
-"""媒体插件：语音合成（继承 VoiceMixin）+ 文生图 + HTML/SVG 截图 + 文字卡片。
+"""媒体插件：语音合成（继承 VoiceMixin）+ 文生图 + 以图生图。
 
 合并自 dyf_voice_reply 与 dyf_imagegen。
 - 语音逻辑原样保留（voice_impl.py），只管接线；
 - 生图支持多模型回退（Kolors → Z-Image-Turbo → Qwen-Image），带整体时间预算；
-- 截图走 Edge 无头浏览器，中文/排版 100% 可控；
-- make_card 把长回答渲染成图片卡片（参考 maimai-drawpic 的 image_reply）。
 """
 
 from __future__ import annotations
@@ -61,37 +59,6 @@ def pick_english(text: str) -> str:
 # ------------------------------------------------------------------ 配置
 
 
-def trim_png(path: Path, pad: int = 16) -> None:
-    """裁掉四周空白：内容比画布宽时靠大窗口兜住，再按实际像素裁紧。"""
-    try:
-        from PIL import Image, ImageChops
-    except Exception:  # noqa: BLE001
-        return
-    try:
-        with Image.open(path) as im:
-            im = im.convert("RGBA")
-            alpha = im.getchannel("A")
-            if alpha.getextrema()[0] < 250:
-                bbox = alpha.getbbox()
-            else:
-                rgb = im.convert("RGB")
-                bg = Image.new("RGB", rgb.size, rgb.getpixel((0, 0)))
-                bbox = ImageChops.difference(rgb, bg).getbbox()
-            if not bbox:
-                return
-            left, top, right, bottom = bbox
-            left = max(0, left - pad)
-            top = max(0, top - pad)
-            right = min(im.width, right + pad)
-            bottom = min(im.height, bottom + pad)
-            if (right - left, bottom - top) == im.size:
-                return
-            out = im.crop((left, top, right, bottom))
-            out.save(path)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("[media] 裁边失败：%s", exc)
-
-
 class ImageSection(PluginConfigBase):
     __ui_label__ = "文生图"
 
@@ -120,33 +87,12 @@ class ImageSection(PluginConfigBase):
     )
 
 
-class DiagramSection(PluginConfigBase):
-    __ui_label__ = "截图渲染"
-
-    enabled: bool = Field(default=True, description="启用 HTML/SVG 截图")
-    browser: str = Field(
-        default="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", description="无头浏览器路径"
-    )
-    width: int = Field(default=900, ge=200, le=4000, description="默认画布宽")
-    height: int = Field(default=520, ge=150, le=4000, description="默认画布高")
-    scale: int = Field(default=2, ge=1, le=4, description="像素密度倍数")
-    background: str = Field(default="#ffffff", description="默认背景色")
-
-
-class CardSection(PluginConfigBase):
-    __ui_label__ = "文字卡片"
-
-    enabled: bool = Field(default=True, description="启用文字卡片渲染")
-    width: int = Field(default=880, ge=400, le=2000, description="卡片宽度")
-    accent: str = Field(default="#e2607a", description="主色")
-    background: str = Field(default="#fff9fb", description="卡片底色")
-    max_chars: int = Field(default=2600, ge=200, le=6000, description="卡片能容纳的最大字数")
 
 
 class OutputSection(PluginConfigBase):
     __ui_label__ = "产物"
 
-    root: str = Field(default="C:/Users/YOUR_NAME/Desktop/UESTC/Agent/素材", description="产物根目录")
+    root: str = Field(default="C:/Users/Dr_DYF/Desktop/UESTC/Agent/素材", description="产物根目录")
     auto_send: bool = Field(default=True, description="生成后自动发送")
 
 
@@ -163,11 +109,11 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:1000000001"], description="允许使用生图/截图/卡片的会话；留空表示不限"
+        default_factory=lambda: ["qq:3428853925"], description="允许使用生图/截图/卡片的会话；留空表示不限"
     )
     allow_in_group: bool = Field(default=True, description="是否允许在群里使用（生图默认允许，写文件的功能请关掉）")
     allow_groups: list[str] = Field(
-        default_factory=lambda: ["qq:200000001"], description="允许使用的群（平台:群号）；群内调用按这个判断"
+        default_factory=lambda: ["qq:1105779714"], description="允许使用的群（平台:群号）；群内调用按这个判断"
     )
 
 
@@ -225,8 +171,6 @@ class MediaConfig(VoiceReplyConfig):
 
     image: ImageSection = Field(default_factory=ImageSection)
     img2img: Img2ImgSection = Field(default_factory=Img2ImgSection)
-    diagram: DiagramSection = Field(default_factory=DiagramSection)
-    card: CardSection = Field(default_factory=CardSection)
     output: OutputSection = Field(default_factory=OutputSection)
     retention: RetentionSection = Field(default_factory=RetentionSection)
     access: AccessSection = Field(default_factory=AccessSection)
@@ -255,10 +199,9 @@ class MediaPlugin(VoiceMixin, MaiBotPlugin):
         await self.voice_on_load()
         self._load(force=True)
         logger.info(
-            "[media] 已加载：生图模型链=%s 截图=%s 卡片=%s",
+            "[media] 已加载：生图模型链=%s 以图生图=%s",
             " → ".join(self._media["image"]["models"]) or "关闭",
-            "就绪" if Path(self._media["diagram"]["browser"]).exists() else "缺失",
-            self._media["card"]["enabled"],
+            self._media["img2img"]["enabled"],
         )
 
     async def on_unload(self) -> None:
@@ -277,8 +220,6 @@ class MediaPlugin(VoiceMixin, MaiBotPlugin):
         if not raw and self._media:
             return self._media
         im = raw.get("image") or {}
-        dg = raw.get("diagram") or {}
-        cd = raw.get("card") or {}
         op = raw.get("output") or {}
         rt = raw.get("retention") or {}
         ac = raw.get("access") or {}
@@ -301,23 +242,8 @@ class MediaPlugin(VoiceMixin, MaiBotPlugin):
                 "translate_model": str(im.get("translate_model") or "cn:hy3"),
                 "translate_fallbacks": [str(x) for x in (im.get("translate_fallbacks") or []) if str(x).strip()],
             },
-            "diagram": {
-                "enabled": S.to_bool(dg.get("enabled"), True),
-                "browser": str(dg.get("browser") or ""),
-                "width": S.to_int(dg.get("width"), 900),
-                "height": S.to_int(dg.get("height"), 520),
-                "scale": S.to_int(dg.get("scale"), 2),
-                "background": str(dg.get("background") or "#ffffff"),
-            },
-            "card": {
-                "enabled": S.to_bool(cd.get("enabled"), True),
-                "width": S.to_int(cd.get("width"), 880),
-                "accent": str(cd.get("accent") or "#e2607a"),
-                "background": str(cd.get("background") or "#fff9fb"),
-                "max_chars": S.to_int(cd.get("max_chars"), 2600),
-            },
             "output": {
-                "root": str(op.get("root") or "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/素材"),
+                "root": str(op.get("root") or "C:/Users/Dr_DYF/Desktop/UESTC/Agent/素材"),
                 "auto_send": S.to_bool(op.get("auto_send"), True),
             },
             "retention": {
@@ -504,7 +430,7 @@ class MediaPlugin(VoiceMixin, MaiBotPlugin):
         "make_image",
         description=(
             "文生图：画插画、头像、氛围图、封面底图、照片感画面（免费模型，失败会自动换模型重试）。"
-            "**图上要出现准确中文/数字时不要用它**，那种用 make_diagram。"
+            "**图上要出现准确中文/数字时不要用它**。"
         ),
         brief_description="文生图画一张图（插画/写实）",
         parameters=[
@@ -554,195 +480,6 @@ class MediaPlugin(VoiceMixin, MaiBotPlugin):
             group_id=str(kwargs.get("group_id") or ""),
             platform=str(kwargs.get("platform") or "qq"),
         )
-
-    # ----- 截图 / 卡片 -----
-
-    def _render(self, markup: str, width: int, height: int, dest: Path, *, wrap_style: str = "") -> None:
-        dg = self._media["diagram"]
-        browser = Path(dg["browser"])
-        if not browser.exists():
-            raise RuntimeError(f"找不到浏览器：{browser}")
-        body = markup.strip()
-        if body.lower().startswith("<svg"):
-            html = (
-                f"<!doctype html><html><head><meta charset='utf-8'>"
-                f"<style>html,body{{margin:0;padding:0;background:{dg['background']}}}</style></head>"
-                f"<body>{body}</body></html>"
-            )
-        elif body.lower().startswith("<!doctype") or body.lower().startswith("<html"):
-            html = body
-        else:
-            style = wrap_style or (
-                f"html,body{{margin:0;padding:24px;background:{dg['background']};"
-                "font-family:'Microsoft YaHei','PingFang SC',sans-serif;color:#222}"
-            )
-            html = (
-                f"<!doctype html><html><head><meta charset='utf-8'><style>{style}</style></head>"
-                f"<body>{body}</body></html>"
-            )
-        with tempfile.TemporaryDirectory() as tmp:
-            html_path = Path(tmp) / "page.html"
-            html_path.write_text(html, encoding="utf-8")
-            png = Path(tmp) / "shot.png"
-            # 窗口给足（内容常比设定宽度宽很多），截完再按实际像素裁紧
-            win_w = max(width, 900) + 900
-            win_h = max(height, 520) + 700
-            args = [
-                str(browser), "--headless=new", "--disable-gpu", "--hide-scrollbars",
-                "--default-background-color=00000000",
-                f"--force-device-scale-factor={dg['scale']}",
-                f"--window-size={win_w},{win_h}", f"--screenshot={png}", html_path.as_uri(),
-            ]
-            proc = subprocess.run(args, capture_output=True, timeout=90, check=False)
-            if not png.exists():
-                raise RuntimeError("截图失败：" + (proc.stderr or b"").decode("utf-8", "replace")[:200])
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(png.read_bytes())
-            trim_png(dest)
-
-    @Tool(
-        "make_diagram",
-        description=(
-            "把 HTML 或 SVG 渲染成 PNG 发出去。**图上要准确显示中文/数字时必须用它**：流程图、架构图、"
-            "时间轴、对比图、思维导图、排行榜、公式图。传 HTML 片段或整页，或纯 <svg> 源码。"
-        ),
-        brief_description="HTML/SVG 画成 PNG（适合带中文的示意图）",
-        parameters=[
-            ToolParameterInfo(name="markup", param_type=ToolParamType.STRING, description="HTML 片段/整页，或 <svg> 源码"),
-            ToolParameterInfo(name="width", param_type=ToolParamType.INTEGER, description="画布宽（默认 900）"),
-            ToolParameterInfo(name="height", param_type=ToolParamType.INTEGER, description="画布高（默认 520）"),
-            ToolParameterInfo(name="name", param_type=ToolParamType.STRING, description="主题（用于文件名），可留空"),
-        ],
-        timeout_ms=90000,
-    )
-    async def tool_make_diagram(
-        self, markup: str = "", width: int = 0, height: int = 0, name: str = "", **kwargs: Any
-    ) -> str:
-        self._load()
-        dg = self._media["diagram"]
-        if not dg["enabled"]:
-            return "截图功能已关闭。"
-        if not (markup or "").strip():
-            return "缺少 HTML/SVG 内容。"
-        w = int(width) if width and int(width) >= 200 else dg["width"]
-        h = int(height) if height and int(height) >= 150 else dg["height"]
-        from dyf_shared import safe_name
-
-        topic = (name or "").strip() or "示意图"
-        dest = S.artifacts_dir(self._media["output"]["root"], "画图", topic) / f"{safe_name(topic)}.png"
-        try:
-            await asyncio.to_thread(self._render, markup, w, h, dest)
-        except Exception as exc:  # noqa: BLE001
-            return f"渲染失败：{exc}"
-        self._prune()
-        logger.info("[media] 截图完成 %s（%dx%d）", dest.name, w, h)
-        return await S.deliver(
-            self.ctx, dest, "image/png",
-            auto_send=self._media["output"]["auto_send"],
-            user_id=str(kwargs.get("user_id") or ""),
-            group_id=str(kwargs.get("group_id") or ""),
-            platform=str(kwargs.get("platform") or "qq"),
-        )
-
-    @Tool(
-        "make_card",
-        description=(
-            "把一段文字渲染成好看的图片卡片发出去。适合：长回答太长、要在群里展示结论、"
-            "做通知/清单/要点卡片。传标题 + 正文（支持 `- ` 列表和 `**加粗**` 风格的分行文本）。"
-        ),
-        brief_description="把文字渲染成图片卡片",
-        parameters=[
-            ToolParameterInfo(name="title", param_type=ToolParamType.STRING, description="卡片标题"),
-            ToolParameterInfo(name="body", param_type=ToolParamType.STRING, description="正文（可按行书写，`- ` 开头为列表项）"),
-        ],
-        timeout_ms=90000,
-    )
-    async def tool_make_card(self, title: str = "", body: str = "", **kwargs: Any) -> str:
-        self._load()
-        cd = self._media["card"]
-        if not cd["enabled"]:
-            return "卡片功能已关闭。"
-        text = S.clean_text(body, cd["max_chars"])
-        if not title.strip() and not text.strip():
-            return "标题和正文都是空的。"
-        width = cd["width"]
-
-        def span(line: str) -> str:
-            line = line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-            while "**" in line:
-                line = line.replace("**", "<b>", 1)
-                if "**" in line:
-                    line = line.replace("**", "</b>", 1)
-                else:
-                    line += "</b>"
-            return line
-
-        rows = []
-        for raw in text.splitlines():
-            line = raw.rstrip()
-            if not line.strip():
-                rows.append("<div style='height:10px'></div>")
-            elif line.lstrip().startswith(("- ", "* ", "• ")):
-                rows.append(
-                    f"<div class='li'><span class='dot'></span><span>{span(line.lstrip()[2:])}</span></div>"
-                )
-            elif line.startswith("#"):
-                rows.append(f"<div class='h'>{span(line.lstrip('# ').strip())}</div>")
-            else:
-                rows.append(f"<div class='p'>{span(line)}</div>")
-
-        html = f"""
-<div class="card">
-  <div class="bar"></div>
-  <div class="inner">
-    <div class="title">{span(title or '要点')}</div>
-    <div class="body">{''.join(rows)}</div>
-    <div class="foot">麦麦 · {datetime.now().strftime('%Y-%m-%d %H:%M')}</div>
-  </div>
-</div>
-"""
-        style = f"""
-html,body{{margin:0;padding:0;background:transparent}}
-body{{padding:20px;font-family:'Microsoft YaHei','PingFang SC',sans-serif;color:#33302e}}
-.card{{width:{width - 40}px;background:{cd['background']};border-radius:22px;overflow:hidden;
-  box-shadow:0 10px 30px rgba(0,0,0,.10);border:1px solid #f0dfe4}}
-.bar{{height:8px;background:linear-gradient(90deg,{cd['accent']},#f7b3c2)}}
-.inner{{padding:26px 30px 18px}}
-.title{{font-size:26px;font-weight:700;color:{cd['accent']};margin-bottom:14px;letter-spacing:.5px}}
-.body{{font-size:17px;line-height:1.85}}
-.p{{margin:0 0 6px}}
-.h{{margin:12px 0 6px;font-size:19px;font-weight:700}}
-.li{{display:flex;gap:10px;margin:0 0 7px;align-items:flex-start}}
-.dot{{width:7px;height:7px;border-radius:50%;background:{cd['accent']};margin-top:11px;flex:0 0 auto}}
-.foot{{margin-top:18px;padding-top:12px;border-top:1px dashed #ecd6dc;font-size:13px;color:#b09aa0;text-align:right}}
-"""
-        # 估算高度：按每行可容纳的中文字数换行累计，避免底部大片留白
-        per_line = max(10, int((width - 110) / 17))
-        lines = 0
-        for raw_line in text.splitlines():
-            n = len(raw_line.strip())
-            lines += max(1, -(-n // per_line)) if n else 0
-        height = int(
-            min(4000, max(300, 8 + 26 * 2 + 44 + lines * 32 + text.count("\n") // 3 * 10 + 78))
-        )
-        from dyf_shared import safe_name
-
-        topic = (title or "卡片").strip()
-        dest = S.artifacts_dir(self._media["output"]["root"], "卡片", topic) / f"{safe_name(topic)}.png"
-        try:
-            await asyncio.to_thread(self._render, html, width, height, dest, wrap_style=style)
-        except Exception as exc:  # noqa: BLE001
-            return f"卡片渲染失败：{exc}"
-        self._prune()
-        logger.info("[media] 卡片完成 %s（%dx%d）", dest.name, width, height)
-        return await S.deliver(
-            self.ctx, dest, "image/png",
-            auto_send=self._media["output"]["auto_send"],
-            user_id=str(kwargs.get("user_id") or ""),
-            group_id=str(kwargs.get("group_id") or ""),
-            platform=str(kwargs.get("platform") or "qq"),
-        )
-
 
     # ----- 以图生图 -----
 

@@ -478,7 +478,7 @@ class VoiceMixin:
         if not stream_id:
             return False
         try:
-            path = Path(r"C:\Users\YOUR_NAME\Desktop\UESTC\Agent\日程\voice_suppress.json")
+            path = Path(r"C:\Users\Dr_DYF\Desktop\UESTC\Agent\日程\voice_suppress.json")
             if not path.exists():
                 return False
             mtime = path.stat().st_mtime

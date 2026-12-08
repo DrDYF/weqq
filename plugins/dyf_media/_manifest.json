@@ -1,10 +1,10 @@
 {
   "manifest_version": 2,
   "version": "2.0.0",
-  "name": "Media | 语音·生图·画图·卡片",
-  "description": "语音合成（GPT-SoVITS）、文生图（多模型回退）、HTML/SVG 截图、文字卡片渲染。",
+  "name": "Media | 语音·生图·改图",
+  "description": "语音合成（GPT-SoVITS）、文生图（多模型回退）、以图生图。",
   "author": {
-    "name": "DrDYF",
+    "name": "Dr_DYF",
     "url": "https://github.com/Dr-DYF/maibot-voice-reply"
   },
   "license": "MIT",

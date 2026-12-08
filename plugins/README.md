@@ -8,6 +8,7 @@
 | `dyf_jitang` | `jitang` 工具：群聊取一言、私聊/说说取毒鸡汤，带去重 | 无（两个公开 HTTP API） |
 | `dyf_cross_chat` | 跨群代发（`cross_chat_send` 工具 + `@群号 内容` 私聊语法） | OneBot |
 | `dyf_forward` | 转发与抑制 | OneBot |
+| `dyf_media` | 语音回复（`send_service.before_send` 把出站文字换成语音）+ 文生图 + 以图生图 | GPT-SoVITS(9880)、ComfyUI(8188)、SiliconFlow |
 | `dyf_memory` | 长期记忆读写 | 本地 jsonl |
 | `dyf_shared.py` | 公共库：解包、分段、权限、投递、日志脱敏 | — |
 
@@ -16,11 +17,20 @@
 | 插件 | 原作用 | 为什么退役 |
 |---|---|---|
 | `dyf_office` | docx / pptx / xlsx 生成与读取（5 个工具） | 通用能力不该各占一个工具位。`run_agent_task` 派给 dsh，它有完整的 office/python 工具链，还能顺带跑脚本、校验结果。 |
-| `dyf_media` | 生图 / 改图 / 卡片 / 语音（4 个工具） | 同上。而且它们依赖 ComfyUI(8188)、GPT-SoVITS(9880)，平时根本没起，属于"挂着占位、真用就报错"。 |
 
-判据：**只有必须进 MaiBot 内部（会话、流、表情、记忆库）的能力才做成插件**；
+### dyf_media 退役又恢复（2026-12-08）
+
+12-07 曾把它整个退役，理由是"生图、卡片都该走 dsh"。这个判断对生图成立，对语音不成立：
+
+**语音不是"对外部世界做事"，而是改自己的出站消息。** 它挂在 `send_service.before_send` 上，
+返回 `modified_kwargs` 把文字换成 `record` 段，`run_agent_task` 是另一个进程，够不到这条链路，
+派 dsh 也发不出语音。所以语音必须留在插件层。
+
+恢复时顺带删掉了 `make_diagram`（HTML/SVG 截图）和 `make_card`（文字卡片）两个工具：
+实际没人用，而且都能用 dsh 的 `run_agent_task` 顶掉。插件现在只剩语音、生图、以图生图。
+
+判据：**必须改 MaiBot 内部数据流（会话、流、出站消息、表情、记忆库）的能力做插件**；
 对外部世界做事（写文件、做文档、画图、跑脚本、多步任务）一律走 `run_agent_task`。
-插件数封顶在 4~5 个，加新能力不再需要写插件。
 
 
 ## 部署

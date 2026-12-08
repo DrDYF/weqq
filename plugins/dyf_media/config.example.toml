@@ -1,3 +1,6 @@
+# dyf_media 配置模板：复制成 config.toml 再填真实值。
+# 语音走 GPT-SoVITS api_v2.py；生图默认 SiliconFlow api，改图走本地 ComfyUI。
+
 [plugin]
 # 配置结构版本：Host 用它判断是否要升级配置文件结构，别手改
 config_version = "2.0.0"
@@ -62,9 +65,9 @@ skip_when_contains_code = true
 # ===== 图像部分（合并自 dyf_imagegen）=====
 
 [image]
-enabled = true
+enabled = false
 api_base = "https://api.siliconflow.cn/v1"
-api_key = "YOUR_SILICONFLOW_KEY"
+api_key = ""
 # 模型回退链：第一个失败自动换下一个
 models = [
     "Kwai-Kolors/Kolors",
@@ -77,7 +80,7 @@ negative_prompt = "低质量, 模糊, 畸形手指, 多余肢体, 水印, 文字
 quality_suffix = ", best quality, highly detailed, sharp focus, professional lighting"
 auto_translate = false
 translate_base = "http://127.0.0.1:7863/v1"
-translate_key = "YOUR_TRANSLATE_KEY"
+translate_key = ""
 translate_model = "cn:hy3"
 translate_fallbacks = [
     "cn:minimax-m3.1-flash",
@@ -89,23 +92,10 @@ translate_fallbacks = [
 "Tongyi-MAI/Z-Image-Turbo" = "1024x1024"
 "Qwen/Qwen-Image" = "1328x1328"
 
-[diagram]
-enabled = true
-browser = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
-width = 900
-height = 520
-scale = 2
-background = "#ffffff"
 
-[card]
-enabled = true
-width = 880
-accent = "#e2607a"
-background = "#fff9fb"
-max_chars = 2600
 
 [output]
-root = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/素材"
+root = "C:/Users/Dr_DYF/Desktop/UESTC/Agent/素材"
 auto_send = true
 
 [retention]
@@ -115,15 +105,12 @@ max_files = 800
 max_mb = 2048
 
 [access]
-allow_users = ["qq:1000000001"]
+allow_users = []
 allow_in_group = true
-allow_groups = [
-    "qq:200000001",
-    "qq:200000003",
-]
+allow_groups = []
 
 [img2img]
-enabled = true
+enabled = false
 engine = "anima"
 anima_model = "anima-base-v1.0.safetensors"
 anima_clip = "qwen_3_06b_base.safetensors"
