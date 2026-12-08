@@ -22,15 +22,20 @@ if not targets:
         sender_id = self._sender_id_from_message(message)
         targets = {sender_id}
 
-# 3. 回话固定两句，真因只写日志
+# 3. 回话固定短句，真因只写日志
 if not ok:
     self.ctx.logger.info("[qq_like] 失败原因：%s", reply)
-reply = "👍成功" if ok else "禁止白嫖"
+if ok:
+    reply = "👍成功"
+elif any(key in str(reply) for key in ("权限", "隐私", "privacy")):
+    reply = "他不让赞"      # 腾讯回「由于对方权限设置，点赞失败」
+else:
+    reply = "禁止白嫖"      # 额度用完 / 冷却 / 适配器没回执
 ```
 
 ## 验证
 
-- 群里发 `/赞我` → 回「👍成功」（额度已满/冷却中则是「禁止白嫖」）
+- 群里发 `/赞我` → 回「👍成功」；对方名片设了隐私限制 → 「他不让赞」；额度/冷却 → 「禁止白嫖」
 - 发 `/赞 @某人 5` → 照旧，点对方 5 个
 - 失败时的真实原因在 `logs/app_*.log.jsonl` 里搜 `[qq_like] 失败原因`
 
