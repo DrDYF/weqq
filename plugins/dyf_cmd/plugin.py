@@ -34,7 +34,7 @@ BUILTIN_LABELS = {
 
 # pattern 写成模块常量的（如 pattern=COMMAND_PATTERN），源码里抓不到触发词，这里补
 BUILTIN_TRIGGERS = {
-    "github_FleetingEternity-qyt_qq-like/qq_like": "/赞 /点赞 /zan",
+    "github_FleetingEternity-qyt_qq-like/qq_like": "/赞我 /赞 /点赞 /zan",
 }
 _SKIP_DIRS = {"__pycache__", "_retired", "plugins_disabled", ".update_backups", "data"}
 

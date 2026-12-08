@@ -8,3 +8,4 @@
 | 目标 | 文件 | 为什么 |
 |---|---|---|
 | `maibot-team_snowluma-adapter` | `snowluma-adapter-file-upload.md` | LLBot 标准模式不认内联 file 段 |
+| `github_FleetingEternity-qyt_qq-like` | `qq-like-zanwo.md` | 加 `/赞我`（缺省点自己）＋回话固定成 👍成功 / 禁止白嫖 |
