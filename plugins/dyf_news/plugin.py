@@ -392,34 +392,29 @@ class NewsPlugin(MaiBotPlugin):
                 await asyncio.sleep(300)
 
     async def _gh_summary(self, rows: list[dict[str, Any]]) -> tuple[str, list[str]]:
-        """让模型给每个仓库写一句人话简介。
+        """让模型写中文简介。
 
-        输出格式故意用「序号|说明」的纯文本，不用 JSON——实测模型容易在 JSON 外面加解释，
-        解析失败就整段白跑。逐行解析失败率低得多。
+        提示词照抄早报那套（JSON 输出）——早报能出结果，/gh 用同样的形态成功率最高；
+        JSON 解析失败再退回逐行解析。
         """
-        fallback = []
-        for row in rows:
-            desc = row.get("desc") or ""
-            if len(desc) > 80:
-                desc = desc[:80].rsplit(" ", 1)[0] + "…"
-            fallback.append(desc or "（这个仓库没写简介）")
+        # 兜底留空：宁可只列名字和链接，也不贴被截断的英文
+        fallback = ["" for _ in rows]
 
         lines = []
         for i, row in enumerate(rows, 1):
             lines.append(
                 f"{i}. {row['full_name']}（{row.get('lang') or '未知语言'}，{row['stars']} star）"
-                f"英文简介：{row.get('desc') or '无'}"
+                f"英文简介：{(row.get('desc') or '无')[:80]}"
             )
         prompt = (
-            "下面是最近 7 天新建、star 涨得最快的 GitHub 仓库。请用中文回答，严格按下面两段格式，"
-            "不要编号以外的任何解释、不要 markdown、不要代码块：\n"
-            "趋势|<30 字以内的一句话，概括这批项目在做什么>\n"
-            "1|<40 字以内，说清这个仓库是干什么的、适合谁用>\n"
-            "2|<同上>\n（依此类推，每个仓库一行）\n\n"
+            "你是科技媒体编辑。下面是最近 7 天新建、star 涨得最快的 GitHub 仓库，"
+            "请用中文输出 JSON（不要代码块、不要多余文字）：\n"
+            '{"trend": "一句话概括这批项目在做什么，30字以内", '
+            '"items": [{"i": 1, "desc": "40字以内，说清这个仓库是干什么的、适合谁用"}]}\n\n'
             + "\n".join(lines)
         )
         try:
-            resp = await self.ctx.call_capability("llm.generate", prompt=prompt, temperature=0.3, max_tokens=900)
+            resp = await self.ctx.call_capability("llm.generate", prompt=prompt, temperature=0.3, max_tokens=2048)
         except Exception as exc:  # noqa: BLE001
             logger.warning("[dyf.news] GitHub 概括失败：%s", exc)
             return "", fallback
@@ -434,15 +429,36 @@ class NewsPlugin(MaiBotPlugin):
                     text = value
                     break
         if not text:
-            logger.warning("[dyf.news] llm.generate 返回结构不认识：%s", str(resp)[:200])
+            logger.warning("[dyf.news] llm.generate 没有正文：%s", str(resp)[:200])
             return "", fallback
+
+        text = text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
+        try:
+            data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+        except Exception:  # noqa: BLE001
+            data = None
+        if isinstance(data, dict):
+            trend = str(data.get("trend") or "").strip()
+            digests = list(fallback)
+            for item in data.get("items") or []:
+                try:
+                    idx = int(item.get("i")) - 1
+                except Exception:  # noqa: BLE001
+                    continue
+                if 0 <= idx < len(digests):
+                    digests[idx] = str(item.get("desc") or digests[idx]).strip()
+            return trend, digests
+
+        # 退路：逐行 `趋势|…` / `1|…`
         trend = ""
         digests = list(fallback)
         for raw in text.splitlines():
             line = raw.strip().strip("*` ")
             if not line:
                 continue
-            if line.startswith("趋势") and ("|" in line or "｜" in line):
+            if line.startswith("趋势") and re.search(r"[|｜]", line):
                 trend = re.split(r"[|｜]", line, 1)[1].strip()
                 continue
             match = re.match(r"^(\d+)\s*[.、|｜:：]\s*(.+)$", line)
@@ -450,8 +466,8 @@ class NewsPlugin(MaiBotPlugin):
                 idx = int(match.group(1)) - 1
                 if 0 <= idx < len(digests):
                     digests[idx] = match.group(2).strip()
-        if not trend and all(d == f for d, f in zip(digests, fallback)):
-            logger.warning("[dyf.news] GitHub 概括没解析出行，原文：%s", text[:120])
+        if not trend and digests == fallback:
+            logger.warning("[dyf.news] GitHub 概括解析失败：%s", text[:120])
         return trend, digests
 
     async def _gh_text(self) -> str:
@@ -477,7 +493,8 @@ class NewsPlugin(MaiBotPlugin):
                 if row["lang"]:
                     head += f" · {row['lang']}"
                 lines.append(head)
-                lines.append(f"   {digests[i - 1]}")
+                if digests[i - 1]:
+                    lines.append(f"   {digests[i - 1]}")
                 lines.append(f"   {row['url']}")
         else:
             lines.append("（GitHub 接口没返回数据，稍后再试）")
