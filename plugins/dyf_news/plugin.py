@@ -391,6 +391,52 @@ class NewsPlugin(MaiBotPlugin):
                 logger.warning("[dyf.news] 定时循环出错：%s", exc)
                 await asyncio.sleep(300)
 
+    async def _gh_summary(self, rows: list[dict[str, Any]]) -> tuple[str, list[str]]:
+        """让模型给每个仓库写一句人话简介，避免英文描述被截断成半句。"""
+        fallback = []
+        for row in rows:
+            desc = row.get("desc") or ""
+            if len(desc) > 80:
+                desc = desc[:80].rsplit(" ", 1)[0] + "…"
+            fallback.append(desc or "（这个仓库没写简介）")
+
+        lines = []
+        for i, row in enumerate(rows, 1):
+            lines.append(f"{i}. {row['full_name']}（{row.get('lang') or '未知语言'}，{row['stars']} star）\n   英文简介：{row.get('desc') or '无'}")
+        prompt = (
+            "下面是最近 7 天新建、star 涨得最快的 GitHub 仓库。请用中文给每个仓库写一句 40 字以内的介绍，"
+            "说清它是干什么的、适合谁用；再写一句 30 字以内的总体趋势判断。"
+            "只输出 JSON，不要代码块："
+            '{"trend": "总体趋势", "items": [{"i": 1, "desc": "中文介绍"}]}\n\n'
+            + "\n".join(lines)
+        )
+        try:
+            resp = await self.ctx.call_capability("llm.generate", prompt=prompt, temperature=0.3, max_tokens=900)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] GitHub 概括失败：%s", exc)
+            return "", fallback
+        text = ""
+        if isinstance(resp, dict):
+            text = str(resp.get("text") or resp.get("content") or resp.get("response") or "")
+        text = text.strip()
+        if text.startswith("```"):
+            text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
+        try:
+            data = json.loads(text[text.index("{"): text.rindex("}") + 1])
+        except Exception:  # noqa: BLE001
+            logger.warning("[dyf.news] GitHub 概括不是 JSON，用原文：%s", text[:100])
+            return "", fallback
+        trend = str(data.get("trend") or "").strip()
+        digests = list(fallback)
+        for item in data.get("items") or []:
+            try:
+                idx = int(item.get("i")) - 1
+            except Exception:  # noqa: BLE001
+                continue
+            if 0 <= idx < len(digests):
+                digests[idx] = str(item.get("desc") or digests[idx]).strip()
+        return trend, digests
+
     async def _gh_text(self) -> str:
         import time as _time
 
@@ -405,13 +451,16 @@ class NewsPlugin(MaiBotPlugin):
 
         lines = [f"🔥 GitHub 近期热门（{datetime.now():%m-%d}）", ""]
         if rows:
+            trend, digests = await self._gh_summary(rows)
+            if trend:
+                lines.append(f"✍️ 趋势：{trend}")
+                lines.append("")
             for i, row in enumerate(rows, 1):
                 head = f"{i}、{row['full_name']}  ⭐{row['stars']}"
                 if row["lang"]:
                     head += f" · {row['lang']}"
                 lines.append(head)
-                if row["desc"]:
-                    lines.append(f"   {row['desc']}")
+                lines.append(f"   {digests[i - 1]}")
                 lines.append(f"   {row['url']}")
         else:
             lines.append("（GitHub 接口没返回数据，稍后再试）")
