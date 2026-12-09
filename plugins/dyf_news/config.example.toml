@@ -20,7 +20,11 @@ feeds = [
     "https://www.geekpark.net/rss",
     "https://www.oschina.net/news/rss",
     "https://sspai.com/feed",
+    "https://www.tmtpost.com/rss",
+    "https://www.leiphone.com/feed",
 ]
+# 每期抓几个源（从上面随机选），避免天天同一批
+feeds_per_run = 5
 # 命中任意关键词的新闻才算候选（不分大小写）
 keywords = ["AI", "大模型", "模型", "芯片", "算力", "GPU", "LLM", "开源", "算法", "机器人", "具身", "智能体", "编程", "英伟达", "OpenAI", "DeepSeek"]
 # 已发过的链接记在这里，避免重复

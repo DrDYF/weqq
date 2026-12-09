@@ -11,6 +11,7 @@ import asyncio
 import html
 import json
 import logging
+import random
 import re
 import urllib.parse
 import urllib.request
@@ -32,6 +33,8 @@ DEFAULT_FEEDS = [
     "https://www.geekpark.net/rss",
     "https://www.oschina.net/news/rss",
     "https://sspai.com/feed",
+    "https://www.tmtpost.com/rss",
+    "https://www.leiphone.com/feed",
 ]
 
 DEFAULT_KEYWORDS = [
@@ -112,10 +115,9 @@ def fetch_github_html(limit: int = 5) -> list[dict[str, Any]]:
     return rows
 
 
-def fetch_github_trending(limit: int = 5, token: str = "") -> list[dict[str, Any]]:
-    """近 7 天新建、star 最多的仓库——「最近冒头」最直接的指标。"""
-    since = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
-    query = urllib.parse.quote(f"created:>{since} stars:>30")
+def fetch_github_search(query_text: str, limit: int = 20, token: str = "") -> list[dict[str, Any]]:
+    """GitHub 搜索接口的通用入口。"""
+    query = urllib.parse.quote(query_text)
     url = f"https://api.github.com/search/repositories?q={query}&sort=stars&order=desc&per_page={limit}"
     headers = {"User-Agent": "dyf-news/1.0", "Accept": "application/vnd.github+json"}
     if token:
@@ -126,8 +128,8 @@ def fetch_github_trending(limit: int = 5, token: str = "") -> list[dict[str, Any
         with opener.open(request, timeout=15) as response:
             data = json.loads(response.read().decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("[dyf.news] GitHub 接口失败（%s），改用 Trending 页面", exc)
-        return fetch_github_html(limit)
+        logger.warning("[dyf.news] GitHub 搜索失败（%s）", exc)
+        return []
     rows = []
     for item in data.get("items") or []:
         rows.append(
@@ -170,6 +172,18 @@ def chat_once(base: str, key: str, model: str, prompt: str, max_tokens: int = 12
     return str((choices[0].get("message") or {}).get("content") or "")
 
 
+def fetch_github_pool(mode: str, limit: int = 20, token: str = "") -> list[dict[str, Any]]:
+    """三种口味轮着来，免得每次都是同一批仓库。"""
+    today = datetime.now()
+    if mode == "trending":
+        return fetch_github_html(limit)
+    if mode == "active":
+        since = (today - timedelta(days=3)).strftime("%Y-%m-%d")
+        return fetch_github_search(f"pushed:>{since} stars:>200", limit, token)
+    since = (today - timedelta(days=7)).strftime("%Y-%m-%d")
+    return fetch_github_search(f"created:>{since} stars:>30", limit, token)
+
+
 class MetaSection(PluginConfigBase):
     __ui_label__ = "插件信息"
 
@@ -184,6 +198,7 @@ class NewsSection(PluginConfigBase):
     send_time: str = Field(default="07:30", description="每天几点发，HH:MM")
     top_n: int = Field(default=5, description="最多几条新闻")
     title_prefix: str = Field(default="【AI前沿】", description="标题前缀")
+    feeds_per_run: int = Field(default=5, description="每期抓几个源（从 feeds 里随机选）")
     feeds: list[str] = Field(default_factory=lambda: list(DEFAULT_FEEDS), description="RSS 源")
     keywords: list[str] = Field(default_factory=lambda: list(DEFAULT_KEYWORDS), description="筛选关键词")
     state_file: str = Field(default="", description="已发链接记录，留空用默认位置")
@@ -259,6 +274,25 @@ class NewsPlugin(MaiBotPlugin):
                     return value
         return ""
 
+    def _gh_seen_path(self) -> Path:
+        return Path(r"C:/Users/Dr_DYF/Desktop/UESTC/Agent/日程/gh_seen.json")
+
+    def _gh_seen(self) -> set[str]:
+        try:
+            data = json.loads(self._gh_seen_path().read_text(encoding="utf-8"))
+            return {str(x) for x in data} if isinstance(data, list) else set()
+        except Exception:  # noqa: BLE001
+            return set()
+
+    def _save_gh_seen(self, names: list[str]) -> None:
+        merged = list(dict.fromkeys(names + list(self._gh_seen())))[:200]
+        try:
+            path = self._gh_seen_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] 写 gh 记录失败：%s", exc)
+
     def _state_path(self) -> Path:
         raw = str(self._section().get("state_file") or "").strip()
         return Path(raw) if raw else Path(r"C:/Users/Dr_DYF/Desktop/UESTC/Agent/日程/news_seen.json")
@@ -283,6 +317,10 @@ class NewsPlugin(MaiBotPlugin):
     def _collect(self) -> list[dict[str, str]]:
         sec = self._section()
         feeds = [str(x) for x in (sec.get("feeds") or DEFAULT_FEEDS)]
+        # 每次只抓其中一部分，轮着来，免得天天都是那几家
+        per_run = max(1, min(len(feeds), int(sec.get("feeds_per_run") or 5)))
+        if per_run < len(feeds):
+            feeds = random.sample(feeds, per_run)
         keywords = [str(x).lower() for x in (sec.get("keywords") or DEFAULT_KEYWORDS)]
         seen = set(self._seen())
         bucket: list[dict[str, str]] = []
@@ -510,7 +548,15 @@ class NewsPlugin(MaiBotPlugin):
         if cached_text and _time.time() - cached_at < ttl:
             return cached_text
 
-        rows = await asyncio.to_thread(fetch_github_trending, 5, str(sec.get("github_token") or ""))
+        token = str(sec.get("github_token") or "")
+        mode = random.choice(("new", "active", "trending"))
+        pool = await asyncio.to_thread(fetch_github_pool, mode, 20, token)
+        if not pool:
+            pool = await asyncio.to_thread(fetch_github_html, 20)
+        seen = self._gh_seen()
+        fresh = [row for row in pool if row["full_name"] not in seen]
+        candidates = (fresh or pool)[:10]
+        rows = random.sample(candidates, min(5, len(candidates)))
         hg = await asyncio.to_thread(fetch_feed, "https://hellogithub.com/rss", 3)
 
         lines = [f"🔥 GitHub 近期热门（{datetime.now():%m-%d}）", ""]
@@ -537,6 +583,7 @@ class NewsPlugin(MaiBotPlugin):
         text = "\n".join(lines)
         if rows:
             self._gh_cache = (_time.time(), text)
+            self._save_gh_seen([row["full_name"] for row in rows])
         return text
 
     @Command(
