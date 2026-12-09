@@ -142,6 +142,34 @@ def fetch_github_trending(limit: int = 5, token: str = "") -> list[dict[str, Any
     return rows
 
 
+def chat_once(base: str, key: str, model: str, prompt: str, max_tokens: int = 1200, timeout: int = 90) -> str:
+    """直连 OpenAI 兼容接口（硅基流动），不经过宿主的模型路由。
+
+    这样小任务能用免费模型，不去占主模型额度，也不用改 MaiBot 的模型注册表。
+    """
+    body = json.dumps(
+        {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.3,
+            "max_tokens": max_tokens,
+        },
+        ensure_ascii=False,
+    ).encode("utf-8")
+    request = urllib.request.Request(
+        base.rstrip("/") + "/chat/completions",
+        data=body,
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(request, timeout=timeout) as response:
+        data = json.loads(response.read().decode("utf-8", "replace"))
+    choices = data.get("choices") or []
+    if not choices:
+        raise RuntimeError(f"没有 choices：{str(data)[:120]}")
+    return str((choices[0].get("message") or {}).get("content") or "")
+
+
 class MetaSection(PluginConfigBase):
     __ui_label__ = "插件信息"
 
@@ -161,6 +189,9 @@ class NewsSection(PluginConfigBase):
     state_file: str = Field(default="", description="已发链接记录，留空用默认位置")
     use_llm: bool = Field(default=True, description="是否让模型写总结和摘要")
     github_token: str = Field(default="", description="GitHub token（提高接口限额，留空=匿名）")
+    llm_base_url: str = Field(default="https://api.siliconflow.cn/v1", description="小任务用的 OpenAI 兼容接口")
+    llm_api_key: str = Field(default="", description="小任务模型的 key；留空则走宿主模型")
+    llm_model: str = Field(default="Qwen/Qwen3-8B", description="小任务模型名（免费档）")
     gh_cache_minutes: int = Field(default=30, description="/gh 结果缓存多少分钟")
 
 
@@ -202,6 +233,31 @@ class NewsPlugin(MaiBotPlugin):
             self._cfg = data
             return dict(data.get("news") or {})
         return {}
+
+    async def _llm(self, prompt: str, max_tokens: int = 1200) -> str:
+        """先用免费模型直连；没配 key 或失败才退回宿主默认模型。"""
+        sec = self._section()
+        base = str(sec.get("llm_base_url") or "").strip()
+        key = str(sec.get("llm_api_key") or "").strip()
+        model = str(sec.get("llm_model") or "").strip()
+        if base and key and model:
+            try:
+                return await asyncio.to_thread(chat_once, base, key, model, prompt, max_tokens)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[dyf.news] 免费模型调用失败（%s），改走宿主", exc)
+        try:
+            resp = await self.ctx.call_capability("llm.generate", prompt=prompt, temperature=0.3, max_tokens=max_tokens)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("[dyf.news] 宿主模型也失败：%s", exc)
+            return ""
+        if isinstance(resp, str):
+            return resp
+        if isinstance(resp, dict):
+            for name in ("text", "content", "response", "result", "answer", "data"):
+                value = resp.get(name)
+                if isinstance(value, str) and value.strip():
+                    return value
+        return ""
 
     def _state_path(self) -> Path:
         raw = str(self._section().get("state_file") or "").strip()
@@ -274,17 +330,9 @@ class NewsPlugin(MaiBotPlugin):
         sec = self._section()
         if not sec.get("use_llm", True):
             return "", fallback_digests
-        try:
-            resp = await self.ctx.call_capability(
-                "llm.generate", prompt=self._llm_prompt(rows), temperature=0.3, max_tokens=1200
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[dyf.news] 模型概括失败：%s", exc)
+        text = (await self._llm(self._llm_prompt(rows), 1200)).strip()
+        if not text:
             return "", fallback_digests
-        text = ""
-        if isinstance(resp, dict):
-            text = str(resp.get("text") or resp.get("content") or resp.get("response") or "")
-        text = text.strip()
         if text.startswith("```"):
             text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
         try:
@@ -294,15 +342,15 @@ class NewsPlugin(MaiBotPlugin):
         except Exception:  # noqa: BLE001
             logger.warning("[dyf.news] 模型输出不是 JSON，用原文兜底：%s", text[:120])
             return "", fallback_digests
-        summary = str(data.get("summary") or "").strip()
+        summary = str(data.get("summary") or data.get("总结") or "").strip()
         digests = list(fallback_digests)
-        for item in data.get("items") or []:
+        for item in data.get("items") or data.get("列表") or []:
             try:
-                idx = int(item.get("i")) - 1
+                idx = int(item.get("i") or item.get("序号")) - 1
             except Exception:  # noqa: BLE001
                 continue
             if 0 <= idx < len(digests):
-                digests[idx] = str(item.get("digest") or digests[idx]).strip()
+                digests[idx] = str(item.get("digest") or item.get("摘要") or digests[idx]).strip()
         return summary, digests
 
     # ------------------------------------------------------------------ 组稿
@@ -413,26 +461,9 @@ class NewsPlugin(MaiBotPlugin):
             '"items": [{"i": 1, "desc": "40字以内，说清这个仓库是干什么的、适合谁用"}]}\n\n'
             + "\n".join(lines)
         )
-        try:
-            resp = await self.ctx.call_capability("llm.generate", prompt=prompt, temperature=0.3, max_tokens=2048)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("[dyf.news] GitHub 概括失败：%s", exc)
-            return "", fallback
-
-        text = ""
-        if isinstance(resp, str):
-            text = resp
-        elif isinstance(resp, dict):
-            for key in ("text", "content", "response", "result", "answer", "data"):
-                value = resp.get(key)
-                if isinstance(value, str) and value.strip():
-                    text = value
-                    break
+        text = (await self._llm(prompt, 2048)).strip()
         if not text:
-            logger.warning("[dyf.news] llm.generate 没有正文：%s", str(resp)[:200])
             return "", fallback
-
-        text = text.strip()
         if text.startswith("```"):
             text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
         try:
@@ -440,15 +471,15 @@ class NewsPlugin(MaiBotPlugin):
         except Exception:  # noqa: BLE001
             data = None
         if isinstance(data, dict):
-            trend = str(data.get("trend") or "").strip()
+            trend = str(data.get("trend") or data.get("趋势") or "").strip()
             digests = list(fallback)
-            for item in data.get("items") or []:
+            for item in data.get("items") or data.get("列表") or []:
                 try:
-                    idx = int(item.get("i")) - 1
+                    idx = int(item.get("i") or item.get("序号")) - 1
                 except Exception:  # noqa: BLE001
                     continue
                 if 0 <= idx < len(digests):
-                    digests[idx] = str(item.get("desc") or digests[idx]).strip()
+                    digests[idx] = str(item.get("desc") or item.get("简介") or item.get("描述") or digests[idx]).strip()
             return trend, digests
 
         # 退路：逐行 `趋势|…` / `1|…`
