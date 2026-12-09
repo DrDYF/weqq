@@ -78,21 +78,56 @@ def fetch_feed(url: str, limit: int = 30) -> list[dict[str, str]]:
     return rows
 
 
-def fetch_github_trending(limit: int = 5) -> list[dict[str, Any]]:
+def fetch_github_html(limit: int = 5) -> list[dict[str, Any]]:
+    """接口限流时的兜底：直接解析 GitHub Trending 周榜页面。"""
+    url = "https://github.com/trending?since=weekly"
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html"}
+    )
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(request, timeout=20) as response:
+            page = response.read().decode("utf-8", "replace")
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[dyf.news] Trending 页面也失败：%s", exc)
+        return []
+    rows: list[dict[str, Any]] = []
+    for block in re.split(r'<article class="Box-row"', page)[1:]:
+        repo = re.search(r'href="/([\w.-]+/[\w.-]+)"', block)
+        if not repo:
+            continue
+        stars = re.search(r'([\d,]+)\s*</a>\s*</span>', block)
+        desc = re.search(r'<p class="col-9[^"]*">\s*(.*?)\s*</p>', block, re.S)
+        rows.append(
+            {
+                "full_name": repo.group(1),
+                "url": f"https://github.com/{repo.group(1)}",
+                "desc": _clean(desc.group(1), 90) if desc else "",
+                "stars": int((stars.group(1) if stars else "0").replace(",", "") or 0),
+                "lang": "",
+            }
+        )
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+def fetch_github_trending(limit: int = 5, token: str = "") -> list[dict[str, Any]]:
     """近 7 天新建、star 最多的仓库——「最近冒头」最直接的指标。"""
     since = (datetime.now() - timedelta(days=7)).strftime("%Y-%m-%d")
     query = urllib.parse.quote(f"created:>{since} stars:>30")
     url = f"https://api.github.com/search/repositories?q={query}&sort=stars&order=desc&per_page={limit}"
-    request = urllib.request.Request(
-        url, headers={"User-Agent": "dyf-news/1.0", "Accept": "application/vnd.github+json"}
-    )
+    headers = {"User-Agent": "dyf-news/1.0", "Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(request, timeout=15) as response:
             data = json.loads(response.read().decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001
-        logger.warning("[dyf.news] GitHub 接口失败：%s", exc)
-        return []
+        logger.warning("[dyf.news] GitHub 接口失败（%s），改用 Trending 页面", exc)
+        return fetch_github_html(limit)
     rows = []
     for item in data.get("items") or []:
         rows.append(
@@ -125,6 +160,8 @@ class NewsSection(PluginConfigBase):
     keywords: list[str] = Field(default_factory=lambda: list(DEFAULT_KEYWORDS), description="筛选关键词")
     state_file: str = Field(default="", description="已发链接记录，留空用默认位置")
     use_llm: bool = Field(default=True, description="是否让模型写总结和摘要")
+    github_token: str = Field(default="", description="GitHub token（提高接口限额，留空=匿名）")
+    gh_cache_minutes: int = Field(default=30, description="/gh 结果缓存多少分钟")
 
 
 class Config(PluginConfigBase):
@@ -139,6 +176,7 @@ class NewsPlugin(MaiBotPlugin):
         super().__init__()
         self._cfg: dict[str, Any] = {}
         self._task: asyncio.Task[Any] | None = None
+        self._gh_cache: tuple[float, str] = (0.0, "")
 
     async def on_load(self) -> None:
         logger.info("[dyf.news] 已加载 v%s", PLUGIN_VERSION)
@@ -354,7 +392,15 @@ class NewsPlugin(MaiBotPlugin):
                 await asyncio.sleep(300)
 
     async def _gh_text(self) -> str:
-        rows = await asyncio.to_thread(fetch_github_trending, 5)
+        import time as _time
+
+        sec = self._section()
+        ttl = max(0, int(sec.get("gh_cache_minutes") or 30)) * 60
+        cached_at, cached_text = self._gh_cache
+        if cached_text and _time.time() - cached_at < ttl:
+            return cached_text
+
+        rows = await asyncio.to_thread(fetch_github_trending, 5, str(sec.get("github_token") or ""))
         hg = await asyncio.to_thread(fetch_feed, "https://hellogithub.com/rss", 3)
 
         lines = [f"🔥 GitHub 近期热门（{datetime.now():%m-%d}）", ""]
@@ -374,7 +420,10 @@ class NewsPlugin(MaiBotPlugin):
             lines.append("📚 HelloGitHub 最新：")
             for item in hg[:2]:
                 lines.append(f"• {item['title']}  {item['link']}")
-        return "\n".join(lines)
+        text = "\n".join(lines)
+        if rows:
+            self._gh_cache = (_time.time(), text)
+        return text
 
     @Command(
         "gh",
