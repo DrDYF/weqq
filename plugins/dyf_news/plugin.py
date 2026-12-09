@@ -392,7 +392,11 @@ class NewsPlugin(MaiBotPlugin):
                 await asyncio.sleep(300)
 
     async def _gh_summary(self, rows: list[dict[str, Any]]) -> tuple[str, list[str]]:
-        """让模型给每个仓库写一句人话简介，避免英文描述被截断成半句。"""
+        """让模型给每个仓库写一句人话简介。
+
+        输出格式故意用「序号|说明」的纯文本，不用 JSON——实测模型容易在 JSON 外面加解释，
+        解析失败就整段白跑。逐行解析失败率低得多。
+        """
         fallback = []
         for row in rows:
             desc = row.get("desc") or ""
@@ -402,12 +406,16 @@ class NewsPlugin(MaiBotPlugin):
 
         lines = []
         for i, row in enumerate(rows, 1):
-            lines.append(f"{i}. {row['full_name']}（{row.get('lang') or '未知语言'}，{row['stars']} star）\n   英文简介：{row.get('desc') or '无'}")
+            lines.append(
+                f"{i}. {row['full_name']}（{row.get('lang') or '未知语言'}，{row['stars']} star）"
+                f"英文简介：{row.get('desc') or '无'}"
+            )
         prompt = (
-            "下面是最近 7 天新建、star 涨得最快的 GitHub 仓库。请用中文给每个仓库写一句 40 字以内的介绍，"
-            "说清它是干什么的、适合谁用；再写一句 30 字以内的总体趋势判断。"
-            "只输出 JSON，不要代码块："
-            '{"trend": "总体趋势", "items": [{"i": 1, "desc": "中文介绍"}]}\n\n'
+            "下面是最近 7 天新建、star 涨得最快的 GitHub 仓库。请用中文回答，严格按下面两段格式，"
+            "不要编号以外的任何解释、不要 markdown、不要代码块：\n"
+            "趋势|<30 字以内的一句话，概括这批项目在做什么>\n"
+            "1|<40 字以内，说清这个仓库是干什么的、适合谁用>\n"
+            "2|<同上>\n（依此类推，每个仓库一行）\n\n"
             + "\n".join(lines)
         )
         try:
@@ -415,26 +423,35 @@ class NewsPlugin(MaiBotPlugin):
         except Exception as exc:  # noqa: BLE001
             logger.warning("[dyf.news] GitHub 概括失败：%s", exc)
             return "", fallback
+
         text = ""
-        if isinstance(resp, dict):
-            text = str(resp.get("text") or resp.get("content") or resp.get("response") or "")
-        text = text.strip()
-        if text.startswith("```"):
-            text = re.sub(r"^```[a-zA-Z]*\n?", "", text).rstrip("`").strip()
-        try:
-            data = json.loads(text[text.index("{"): text.rindex("}") + 1])
-        except Exception:  # noqa: BLE001
-            logger.warning("[dyf.news] GitHub 概括不是 JSON，用原文：%s", text[:100])
+        if isinstance(resp, str):
+            text = resp
+        elif isinstance(resp, dict):
+            for key in ("text", "content", "response", "result", "answer", "data"):
+                value = resp.get(key)
+                if isinstance(value, str) and value.strip():
+                    text = value
+                    break
+        if not text:
+            logger.warning("[dyf.news] llm.generate 返回结构不认识：%s", str(resp)[:200])
             return "", fallback
-        trend = str(data.get("trend") or "").strip()
+        trend = ""
         digests = list(fallback)
-        for item in data.get("items") or []:
-            try:
-                idx = int(item.get("i")) - 1
-            except Exception:  # noqa: BLE001
+        for raw in text.splitlines():
+            line = raw.strip().strip("*` ")
+            if not line:
                 continue
-            if 0 <= idx < len(digests):
-                digests[idx] = str(item.get("desc") or digests[idx]).strip()
+            if line.startswith("趋势") and ("|" in line or "｜" in line):
+                trend = re.split(r"[|｜]", line, 1)[1].strip()
+                continue
+            match = re.match(r"^(\d+)\s*[.、|｜:：]\s*(.+)$", line)
+            if match:
+                idx = int(match.group(1)) - 1
+                if 0 <= idx < len(digests):
+                    digests[idx] = match.group(2).strip()
+        if not trend and all(d == f for d, f in zip(digests, fallback)):
+            logger.warning("[dyf.news] GitHub 概括没解析出行，原文：%s", text[:120])
         return trend, digests
 
     async def _gh_text(self) -> str:
