@@ -1,0 +1,19 @@
+# dyf.answer 配置模板：复制成 config.toml 再改。
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[store]
+# 答案库根目录，下面是 public/ 与 private/ 两个子目录
+dir = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/答案"
+# 保留天数，超期自动清理
+retention_days = 7
+# 每天几点清理
+prune_at = "03:00"
+# md 里的作者行
+author = "By DYF-Bot"
+
+[access]
+# 能录入、删除、看私有库的账号（主人）
+allow_users = ["qq:1000000001"]

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 2,
+  "id": "dyf.answer",
+  "name": "答案库 | Answer Bank",
+  "version": "1.0.0",
+  "description": "科目答案库：主人用 /存答案 录入并生成 md，同学问起时模型查库把文件发过去；私有库只主人可见，默认 7 天自动清理。",
+  "author": {
+    "name": "Dr_DYF",
+    "url": "https://github.com/DrDYF/weqq"
+  },
+  "license": "MIT",
+  "urls": {
+    "repository": "https://github.com/DrDYF/weqq"
+  },
+  "host_application": {
+    "min_version": "1.4.4",
+    "max_version": "1.4.99"
+  },
+  "sdk": {
+    "min_version": "2.22.0",
+    "max_version": "2.99.99"
+  },
+  "dependencies": [],
+  "capabilities": [
+    "send.text",
+    "files.upload",
+    "files.send"
+  ],
+  "i18n": {
+    "default_locale": "zh-CN",
+    "supported_locales": [
+      "zh-CN"
+    ]
+  },
+  "plugin_type": "extension"
+}

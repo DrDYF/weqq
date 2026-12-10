@@ -1,0 +1,39 @@
+# dyf.leave 配置模板：复制成 config.toml 再改。
+
+[plugin]
+config_version = "1.0.0"
+enabled = true
+
+[store]
+# 考勤记录文件，jsonl 只追加，一天一行一天可重置
+path = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/考勤/考勤.jsonl"
+
+[access]
+# 学委白名单：只有这些人能代别人登记、能发播报
+allow_users = ["qq:1000000001"]
+
+[rules]
+# 这些人默认记为缺勤，其余人默认记为到
+default_absent = []
+
+[target]
+# /考勤 把名单发到这个群；留空则只回到当前会话
+group_id = ""
+title = "早自习"
+# 登记后是否在当前会话回一句确认
+ack = true
+# 播报时 @ 谁（QQ 号）；留空则不 @
+at_user = ""
+
+[members]
+# QQ号 -> 真名，用于「我请假」这类第一人称认人
+path = "C:/Users/YOUR_NAME/Desktop/UESTC/Agent/考勤/成员映射.json"
+
+[silence]
+# 这些群里只做考勤，其余消息一律不接话
+groups = []
+
+# 名单不在配置里，也不在代码里：真实姓名学号是个人信息。
+# 默认读 C:/Users/YOUR_NAME/Desktop/UESTC/Agent/考勤/名单.json，
+# 也可用环境变量 DYF_LEAVE_ROSTER 指向别处；文件缺失时用示例三人兜底。
+# 格式见同目录 名单.example.json：[{"sid": "学号", "name": "姓名"}, ...]

@@ -11,6 +11,8 @@
 | `dyf_cmd` | 指令中枢：`/help` 列目录、`/groups` 看群名、加载时查指令重名 | — |
 | `dyf_media` | 语音回复（`send_service.before_send` 把出站文字换成语音）+ 文生图 + 以图生图 | GPT-SoVITS(9880)、ComfyUI(8188)、SiliconFlow |
 | `dyf_memory` | 长期记忆读写 | 本地 jsonl |
+| `dyf_leave` | 早自习考勤：`/考勤` 播报到目标群；群里说「张三请假 / 张三不在」登记；同学说「我请假」只记本人，支持「明天/后天」 | 本地 jsonl + 名单 JSON |
+| `dyf_answer` | 答案库：`/存答案` 录入并生成 md，同学问起自动发文件；私有库只主人可见，7 天自动清理 | SiliconFlow 无关，本地文件 |
 | `dyf_shared.py` | 公共库：解包、分段、权限、投递、日志脱敏 | — |
 
 ## 已退役（`_retired/`，代码保留，不再加载）
