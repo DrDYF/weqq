@@ -3,7 +3,7 @@
   "id": "dyf.leave",
   "name": "考勤 | Attendance",
   "version": "1.0.0",
-  "description": "早自习考勤：学委发「陈俊熹不在」记为缺勤、「/考勤」把当天名单播报到指定群，格式与考勤登记表导出一致。",
+  "description": "早自习考勤：学委发「张三不在」记为缺勤、「/考勤」把当天名单播报到指定群，格式与考勤登记表导出一致。",
   "author": {
     "name": "Dr_DYF",
     "url": "https://github.com/DrDYF/weqq"

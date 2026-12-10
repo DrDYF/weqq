@@ -21,7 +21,7 @@ full_access = true
 queue_enabled = true
 
 [access]
-allow_users = ["qq:1000000001", "qq:930640769", "qq:YOUR_OFFICIAL_OPENID", "qq_official:YOUR_OFFICIAL_OPENID"]
+allow_users = ["qq:1000000001", "qq:1000000002", "qq:YOUR_OFFICIAL_OPENID", "qq_official:YOUR_OFFICIAL_OPENID"]
 allow_in_group = false
 # false = 每次派活先删掉该聊天流上一轮的会话，再开新的（会话数只跟聊天流数量有关）
 # true  = 沿用上一轮会话，能接上上下文，但会话目录会随任务次数堆积

@@ -194,7 +194,7 @@ class MetaSection(PluginConfigBase):
 class NewsSection(PluginConfigBase):
     __ui_label__ = "早报"
 
-    group_id: str = Field(default="1105779714", description="发到哪个群（群号）")
+    group_id: str = Field(default="2000000001", description="发到哪个群（群号）")
     send_time: str = Field(default="07:30", description="每天几点发，HH:MM")
     top_n: int = Field(default=5, description="最多几条新闻")
     title_prefix: str = Field(default="【AI前沿】", description="标题前缀")

@@ -133,7 +133,7 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:3428853925"], description="允许调用的会话归属（qq:<QQ号>）"
+        default_factory=lambda: ["qq:1000000001"], description="允许调用的会话归属（qq:<QQ号>）"
     )
     allow_in_group: bool = Field(default=False, description="是否允许在群里调用（默认禁止）")
 

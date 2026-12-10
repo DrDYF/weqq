@@ -80,7 +80,7 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:3428853925"],
+        default_factory=lambda: ["qq:1000000001"],
         description="能录入和删除的账号（主人）",
     )
 

@@ -109,11 +109,11 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:3428853925"], description="允许使用生图/截图/卡片的会话；留空表示不限"
+        default_factory=lambda: ["qq:1000000001"], description="允许使用生图/截图/卡片的会话；留空表示不限"
     )
     allow_in_group: bool = Field(default=True, description="是否允许在群里使用（生图默认允许，写文件的功能请关掉）")
     allow_groups: list[str] = Field(
-        default_factory=lambda: ["qq:1105779714"], description="允许使用的群（平台:群号）；群内调用按这个判断"
+        default_factory=lambda: ["qq:2000000001"], description="允许使用的群（平台:群号）；群内调用按这个判断"
     )
 
 

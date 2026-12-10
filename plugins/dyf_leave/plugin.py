@@ -46,7 +46,7 @@ CONFIG_PATH = _PLUGIN_DIR / "config.toml"
 _DEFAULT_STORE = "C:/Users/Dr_DYF/Desktop/UESTC/Agent/考勤/考勤.jsonl"
 _DEFAULT_MEMBERS = "C:/Users/Dr_DYF/Desktop/UESTC/Agent/考勤/成员映射.json"
 _DEFAULT_ABSENT: list[str] = []
-_DEFAULT_GROUP = "1105779714"
+_DEFAULT_GROUP = ""
 
 # 开头的 @机器人 要去掉，否则「@麦麦 张三不在」认不出来
 _RE_AT = re.compile(r"^(?:<qqbot-at-user[^>]*/>|@\S+\s*)+")
@@ -85,7 +85,7 @@ class AccessSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:3428853925"],
+        default_factory=lambda: ["qq:1000000001"],
         description="有权登记和播报的会话归属（学委白名单）",
     )
 
@@ -111,7 +111,7 @@ class SilenceSection(PluginConfigBase):
     __ui_label__ = "静默"
 
     groups: list[str] = Field(
-        default_factory=lambda: ["692922381"],
+        default_factory=list,
         description="这些群里只处理考勤，其余消息一概不接话",
     )
 

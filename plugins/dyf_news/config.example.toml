@@ -6,7 +6,7 @@ enabled = true
 
 [news]
 # 发到哪个群
-group_id = "1105779714"
+group_id = "2000000001"
 # 每天几点发（HH:MM）
 send_time = "07:30"
 # 最多几条

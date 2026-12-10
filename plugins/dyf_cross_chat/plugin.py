@@ -2,10 +2,10 @@
 """dyf.cross_chat —— 私聊里指派，让麦麦在指定群里开口。
 
 用法（只在私聊生效）：
-    @1105779714 大家都来打MC          立即发到 1105779714 群
-    @1105779714 +30s 大家都来打MC     30 秒后发
-    @1105779714 +5m  大家都来打MC     5 分钟后发
-    发 1105779714 内容                同上（等价写法）
+    @2000000001 大家都来打MC          立即发到 2000000001 群
+    @2000000001 +30s 大家都来打MC     30 秒后发
+    @2000000001 +5m  大家都来打MC     5 分钟后发
+    发 2000000001 内容                同上（等价写法）
 
 目标一律按「QQ 群号」处理（不解析成 QQ 号）。
 """
@@ -232,7 +232,7 @@ class AllowSection(PluginConfigBase):
     __ui_label__ = "权限"
 
     allow_users: list[str] = Field(
-        default_factory=lambda: ["qq:3428853925", "qq:3D59BA729912382B5B357C64459135FA"],
+        default_factory=lambda: ["qq:1000000001"],
         description="允许使用的人（平台:用户ID），留空数组表示所有人",
     )
 
@@ -242,7 +242,7 @@ class AliasSection(PluginConfigBase):
 
     names: list[str] = Field(
         default_factory=list,
-        description="群别名，形如 四人帮=1105779714；之后发 @四人帮 内容 即可",
+        description="群别名，形如 四人帮=2000000001；之后发 @四人帮 内容 即可",
     )
 
 
@@ -532,7 +532,7 @@ class CrossChatPlugin(MaiBotPlugin):
 
     # ------------------------------------------------------------------ 目标解析
     def _alias_map(self) -> dict[str, str]:
-        """config 里 [aliases].names = ["四人帮=1105779714", ...]"""
+        """config 里 [aliases].names = ["四人帮=2000000001", ...]"""
         rows = (self._cfg.get("aliases") or {}).get("names") or []
         mapping: dict[str, str] = {}
         for item in rows:
@@ -707,12 +707,12 @@ class CrossChatPlugin(MaiBotPlugin):
     @Tool(
         "cross_chat_send",
         description=(
-            "往指定的 QQ 群替主人发一条消息，可选延时。用于「去 XX 群说句话」「一分钟后在群 1105779714 发吃饭」这类请求。"
+            "往指定的 QQ 群替主人发一条消息，可选延时。用于「去 XX 群说句话」「一分钟后在群 2000000001 发吃饭」这类请求。"
             "group_id 只填群号数字；delay_seconds 填 0 表示马上发，填秒数表示延时发。"
         ),
         brief_description="往指定群代发消息",
         parameters=[
-            ToolParameterInfo(name="group_id", param_type=ToolParamType.STRING, description="目标群号，只填数字，例如 1105779714"),
+            ToolParameterInfo(name="group_id", param_type=ToolParamType.STRING, description="目标群号，只填数字，例如 2000000001"),
             ToolParameterInfo(name="content", param_type=ToolParamType.STRING, description="要发送的文字内容"),
             ToolParameterInfo(name="delay_seconds", param_type=ToolParamType.INTEGER, description="延时秒数，0 = 立即发送"),
         ],
